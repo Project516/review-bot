@@ -259,3 +259,22 @@ test("attemptsFor leaves a reserve without turning a short rotation into a long 
   assert.equal(attemptsFor(["a", "b", "c", "d", "openrouter/free"]), 8, "the five name rotation that lost a review now has three in hand");
   assert.equal(attemptsFor(Array.from({ length: 11 }, (_, i) => `m${i}`)), 14, "and a longer one grows by the reserve, not by doubling");
 });
+
+test("caps reasoning at half of max_tokens so an answer always has room", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const calls = stub([reply("ok")]);
+  await complete({ apiKey: "k", models: ["a"], messages: [], maxTokens: 24000, backoff: 0, log: () => {} });
+  assert.deepEqual(calls[0].reasoning, { max_tokens: 12000, exclude: true });
+  assert.equal(calls[0].max_tokens, 24000);
+});
+
+test("says why a completion came back empty", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const empty = new Response(JSON.stringify({ model: "m", choices: [{ message: { content: "" }, finish_reason: "length" }], usage: { completion_tokens: 24000 } }), { status: 200 });
+  stub([empty, reply("ok")]);
+  const logs = [];
+  await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: (line) => logs.push(line) });
+  assert.match(logs[0], /empty completion \(finish length, 24000 tokens\)/);
+});
