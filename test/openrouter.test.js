@@ -260,12 +260,12 @@ test("attemptsFor leaves a reserve without turning a short rotation into a long 
   assert.equal(attemptsFor(Array.from({ length: 11 }, (_, i) => `m${i}`)), 14, "and a longer one grows by the reserve, not by doubling");
 });
 
-test("caps reasoning at half of max_tokens so an answer always has room", async (t) => {
+test("caps reasoning at half of max_tokens and asks for the trace back", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
   const calls = stub([reply("ok")]);
   await complete({ apiKey: "k", models: ["a"], messages: [], maxTokens: 24000, backoff: 0, log: () => {} });
-  assert.deepEqual(calls[0].reasoning, { max_tokens: 12000, exclude: true });
+  assert.deepEqual(calls[0].reasoning, { max_tokens: 12000, exclude: false });
   assert.equal(calls[0].max_tokens, 24000);
 });
 
@@ -277,4 +277,42 @@ test("says why a completion came back empty", async (t) => {
   const logs = [];
   await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: (line) => logs.push(line) });
   assert.match(logs[0], /empty completion \(finish length, 24000 tokens\)/);
+});
+
+const answer = (content, { reasoning, finish = "stop" } = {}) =>
+  new Response(JSON.stringify({ model: "m", choices: [{ message: { content, reasoning }, finish_reason: finish }] }), { status: 200 });
+
+test("hands an empty answer's reasoning to the next attempt", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const calls = stub([answer("", { reasoning: "line 12 drops the null check", finish: "length" }), answer("ok")]);
+  const logs = [];
+  const { value } = await complete({ apiKey: "k", models: ["a", "b"], messages: [{ role: "user", content: "diff" }], backoff: 0, log: (line) => logs.push(line) });
+  assert.equal(value, "ok");
+  assert.equal(calls[0].messages.length, 1);
+  const carried = calls[1].messages.at(-1);
+  assert.match(carried.content, /unchecked/);
+  assert.match(carried.content, /<notes>\nline 12 drops the null check\n<\/notes>/);
+  assert.ok(logs.some((l) => /next attempt gets 28 chars of notes from m/.test(l)));
+});
+
+test("hands a cut-off review on, ahead of the reminder to send JSON", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const calls = stub([answer('{"summary": "half', { finish: "length" }), answer("ok")]);
+  await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: () => {} });
+  const [notes, reminder] = calls[1].messages;
+  assert.match(notes.content, /\{"summary": "half/);
+  assert.match(reminder.content, /not the required JSON object/);
+});
+
+test("keeps only the end of a long trace", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const trace = "x".repeat(20000) + "the conclusion";
+  const calls = stub([answer("", { reasoning: trace }), answer("ok")]);
+  await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: () => {} });
+  const body = calls[1].messages[0].content.match(/<notes>\n([\s\S]*)\n<\/notes>/)[1];
+  assert.equal(body.length, 12000);
+  assert.ok(body.endsWith("the conclusion"));
 });

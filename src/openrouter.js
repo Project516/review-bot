@@ -54,6 +54,20 @@ const NUDGE = {
     "Your last reply was discarded: it was not the required JSON object. Some of what you sent was working notes, or a moderation verdict, or it stopped before the object was finished. Send the single JSON object only, starting with { and ending with }, and keep the summary short.",
 };
 
+// An attempt that stops before sending a review leaves notes: the reasoning of
+// an empty answer, a review cut off by max_tokens, or prose that is not a
+// review. The next attempt gets them, so it starts from that work instead of
+// from nothing. They are capped so a long trace cannot crowd out the diff, and
+// labelled unchecked: whatever they claim still has to hold up against the
+// diff, and verify.js still checks every comment before it is posted.
+const MAX_NOTES = 12000;
+const head = (s) => (s.length > MAX_NOTES ? s.slice(0, MAX_NOTES) : s);
+const tail = (s) => (s.length > MAX_NOTES ? s.slice(-MAX_NOTES) : s);
+const notesMessage = (notes) => ({
+  role: "user",
+  content: `An earlier attempt stopped before it sent a review. Its working notes follow, unchecked: keep only what the diff bears out, then send the review.\n\n<notes>\n${notes}\n</notes>`,
+});
+
 // complete calls OpenRouter until accept() turns the reply into something
 // usable, retrying on rate limits, upstream failures, truncated answers, and
 // replies that are not a review at all. Attempt i goes to models[i], wrapping
@@ -72,6 +86,7 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
   const dead = new Set();
   let last = "no attempt made";
   let nudge = false;
+  let notes = null;
   // used counts the requests actually made, which is not tries: the loop stops
   // early once every name is dead, and the log should say what happened rather
   // than what was allowed.
@@ -108,13 +123,14 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
         },
         body: JSON.stringify({
           model,
-          messages: nudge ? [...messages, NUDGE] : messages,
+          messages: [...messages, ...(notes ? [notesMessage(notes)] : []), ...(nudge ? [NUDGE] : [])],
           temperature: 0.2,
           max_tokens: maxTokens,
-          // Keep a reasoning model's trace out of the content we publish, and
-          // cap it at half the room: uncapped, a model can think through all
-          // of max_tokens on a long diff and come back with no answer at all.
-          reasoning: { max_tokens: Math.floor(maxTokens / 2), exclude: true },
+          // The trace comes back in its own field, never in the content we
+          // publish, so a stopped attempt can hand it on. It is capped at half
+          // the room: uncapped, a model can think through all of max_tokens on
+          // a long diff and come back with no answer at all.
+          reasoning: { max_tokens: Math.floor(maxTokens / 2), exclude: false },
         }),
       });
       body = await res.text();
@@ -146,18 +162,26 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
     const choice = data.choices?.[0];
     const text = choice?.message?.content;
     const picked = data.model ?? model;
+    const thought = choice?.message?.reasoning;
+    const keep = (n) => {
+      notes = n;
+      log(`next attempt gets ${n.length} chars of notes from ${picked}`);
+    };
     if (typeof text !== "string" || !text.trim()) {
       last = `${picked} returned an empty completion (finish ${choice?.finish_reason ?? "none"}, ${data.usage?.completion_tokens ?? "?"} tokens)`;
+      if (typeof thought === "string" && thought.trim()) keep(tail(thought.trim()));
       continue;
     }
     if (choice.finish_reason === "length") {
       last = `${picked} ran out of tokens before finishing`;
+      keep(head(text.trim()));
       nudge = true;
       continue;
     }
     const value = accept(text);
     if (value != null) return { value, text, model: picked };
     last = `${picked} did not reply with a review (${text.length} chars)`;
+    keep(tail(text.trim()));
     nudge = true;
   }
   // Reaching here with every name dead is a real possibility when the free
