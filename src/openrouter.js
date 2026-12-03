@@ -111,8 +111,10 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
           messages: nudge ? [...messages, NUDGE] : messages,
           temperature: 0.2,
           max_tokens: maxTokens,
-          // Keep a reasoning model's trace out of the content we publish.
-          reasoning: { exclude: true },
+          // Keep a reasoning model's trace out of the content we publish, and
+          // cap it at half the room: uncapped, a model can think through all
+          // of max_tokens on a long diff and come back with no answer at all.
+          reasoning: { max_tokens: Math.floor(maxTokens / 2), exclude: true },
         }),
       });
       body = await res.text();
@@ -145,7 +147,7 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
     const text = choice?.message?.content;
     const picked = data.model ?? model;
     if (typeof text !== "string" || !text.trim()) {
-      last = `${picked} returned an empty completion`;
+      last = `${picked} returned an empty completion (finish ${choice?.finish_reason ?? "none"}, ${data.usage?.completion_tokens ?? "?"} tokens)`;
       continue;
     }
     if (choice.finish_reason === "length") {
