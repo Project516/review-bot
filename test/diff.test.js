@@ -140,7 +140,7 @@ test("a review that could not be done stays a comment and says why", () => {
   assert.match(unchecked.note, /could not run/);
   const unseen = settleVerdict({ verdict: "approve", kept: [], unseen: ["big.js", "b.js"] });
   assert.equal(unseen.verdict, "comment");
-  assert.match(unseen.note, /big\.js, b\.js was too large/);
+  assert.equal(unseen.note, "Not approved: the diff of 2 files was too large to read.\n\n<details>\n<summary>Files not read</summary>\n\n- `big.js`\n- `b.js`\n\n</details>");
   const open = settleVerdict({ verdict: "approve", kept: [], open: 2 });
   assert.equal(open.verdict, "comment");
   assert.match(open.note, /2 earlier points are still open/);
