@@ -183,7 +183,7 @@ async function main() {
   const split = splitComments(comments, valid, outcome.verdict);
   const { inline, stray } = split;
   review.verdict = split.verdict;
-  if (review.verdict !== outcome.verdict || outcome.note) log(`verdict ${review.verdict}: ${outcome.note || "request without an inline comment"}`);
+  if (review.verdict !== outcome.verdict || outcome.note) log(`verdict ${review.verdict}: ${outcome.note.split("\n")[0] || "request without an inline comment"}`);
 
   const footerMarker = outcome.held && open?.length ? `${marker}\n${heldMarker(open.map((p) => p.id), outcome.own)}` : marker;
   const body = (extra) => [review.summary, sync && !sync.empty ? sync.note : "", outcome.note, extra.length ? `**Other notes**\n${extra.map(fmtStray).join("\n")}` : "", footer(model, review.verdict, footerMarker)].filter(Boolean).join("\n\n");

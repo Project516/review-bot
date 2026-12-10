@@ -89,7 +89,12 @@ export function anchorByQuote(comments, patches) {
 export function settleVerdict({ verdict, kept, unchecked = false, unseen = [], open = 0, complete = true }) {
   if (!complete) return { verdict: "comment", note: "Not approved: the reviewer could not see enough of the change to decide." };
   if (unchecked) return { verdict: "comment", note: "Not approved: the check on these comments could not run, so they are unverified." };
-  if (unseen.length) return { verdict: "comment", note: `Not approved: the diff of ${unseen.join(", ")} was too large to read.` };
+  if (unseen.length) {
+    const n = unseen.length === 1 ? "1 file" : `${unseen.length} files`;
+    // Folded, because a big PR can leave hundreds of files unread.
+    const list = unseen.map((p) => `- \`${p}\``).join("\n");
+    return { verdict: "comment", note: `Not approved: the diff of ${n} was too large to read.\n\n<details>\n<summary>Files not read</summary>\n\n${list}\n\n</details>` };
+  }
   if (open === null) return { verdict: "comment", note: "Not approved: the threads could not be read, so earlier points are unchecked." };
   if (open) {
     const note = `Not approved: ${open} earlier point${open === 1 ? " is" : "s are"} still open in the threads.`;
