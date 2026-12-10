@@ -186,7 +186,7 @@ async function main() {
   if (review.verdict !== outcome.verdict || outcome.note) log(`verdict ${review.verdict}: ${outcome.note || "request without an inline comment"}`);
 
   const footerMarker = outcome.held && open?.length ? `${marker}\n${heldMarker(open.map((p) => p.id), outcome.own)}` : marker;
-  const body = (extra) => [review.summary, sync && !sync.empty ? sync.note : "", outcome.note, extra.length ? `**Other notes**\n${extra.map(fmtStray).join("\n")}` : "", footer(model, review.verdict, footerMarker)].filter(Boolean).join("\n\n");
+  const body = (extra) => reviewBody({ summary: review.summary, sync: sync && !sync.empty ? sync.note : "", note: outcome.note, stray: extra, verdict: review.verdict, footer: footer(model, review.verdict, footerMarker) });
   const event = cfg.post_verdicts ? VERDICT_EVENT[review.verdict] : "COMMENT";
 
   // Nothing has been published up to here, so this is the last cheap moment
@@ -275,6 +275,17 @@ function install(job) {
 const sum = (list, key) => list.reduce((n, f) => n + f[key], 0);
 
 const fmtStray = (c) => `- \`${c.path}\`${Number.isFinite(c.line) ? `:${c.line}` : ""}: ${c.body}`;
+
+const COLLAPSED = { comment: "Review: not approved", request_changes: "Review: changes requested" };
+
+// reviewBody folds a review that does not approve into a closed <details>, so a
+// big PR's list of unread files does not fill the page. The footer stays out,
+// so the model name and the markers are always there.
+export function reviewBody({ summary, sync = "", note = "", stray = [], verdict, footer }) {
+  const text = [summary, sync, note, stray.length ? `**Other notes**\n${stray.map(fmtStray).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  const label = COLLAPSED[verdict];
+  return [label ? `<details>\n<summary>${label}</summary>\n\n${text}\n\n</details>` : text, footer].join("\n\n");
+}
 
 // main runs on import only when this file is the entry point, so a test can
 // import the helpers above without the job starting and reaching for a token.
