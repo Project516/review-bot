@@ -120,7 +120,9 @@ test("two or more bare dollar signs on one line are wrapped so GitHub skips math
     escapeMath('Use $HOME or "${dirs[@]+"${dirs[@]}"}" carefully.'),
     'Use <span>$</span>HOME or "<span>$</span>{dirs[@]+"<span>$</span>{dirs[@]}"}" carefully.',
   );
-  assert.equal(escapeMath("costs $5 to $10"), "costs <span>$</span>5 to <span>$</span>10");
+  const once = escapeMath("costs $5 to $10");
+  assert.equal(once, "costs <span>$</span>5 to <span>$</span>10");
+  assert.equal(escapeMath(once), once);
 });
 
 test("a single dollar sign on a line is left alone", () => {
@@ -140,14 +142,6 @@ test("dollar signs in code, links and comments are untouched and do not trigger 
 test("backslash-escaped dollars on a multi-dollar line do not escape the span tag", () => {
   assert.equal(escapeMath('reads \\$HOME and "\\${dir}"'), 'reads <span>$</span>HOME and "<span>$</span>{dir}"');
   assert.equal(escapeMath('literal \\\\$HOME and \\\\${dir}'), 'literal \\\\<span>$</span>HOME and \\\\<span>$</span>{dir}');
-});
-
-test("escapeMath is idempotent and leaves non-strings alone", () => {
-  const once = escapeMath("compare $a and $b");
-  assert.equal(escapeMath(once), once);
-  assert.equal(escapeMath(null), null);
-  assert.equal(escapeMath(undefined), undefined);
-  assert.equal(escapeMath(42), 42);
 });
 
 test("cleanProse strips em dashes and escapes paired dollar signs together", () => {

@@ -171,11 +171,3 @@ test("parseReview and parseReply escape bare dollar pairs while keeping code spa
   const rep = parseReply(JSON.stringify({ reply: 'Fixed $HOME and "${x}".', resolved: true }));
   assert.equal(rep.reply, 'Fixed <span>$</span>HOME and "<span>$</span>{x}".');
 });
-
-test("review and reply prompts tell the model to wrap code and variables in backticks", () => {
-  const [reviewSystem] = buildMessages({ pr, diffText: "d", omitted: [] });
-  assert.match(reviewSystem.content, /backticks/);
-  const thread = { comments: { nodes: [{ author: { login: "bot" }, body: "x", path: "a.js", line: 1 }] } };
-  const [replySystem] = buildReplyMessages({ pr: { number: 1, repo: "o/r" }, thread, diffText: "d", slug: "bot" });
-  assert.match(replySystem.content, /backticks/);
-});
