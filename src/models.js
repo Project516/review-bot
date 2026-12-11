@@ -143,6 +143,9 @@ export function rotate(current = [], ranked = [], cfg = {}) {
   return out;
 }
 
+// The rotation every model call uses: the pins, then the recorded runners-up.
+export const rotation = (cfg) => rotate(cfg.models, cfg.model_runners_up ?? [], cfg);
+
 // A pin that left the free list is reported apart from one that ranked lower.
 // A pin still free but failing a threshold is outranked, not gone: filing it
 // under "no longer free" would tell a human to delete a working model.

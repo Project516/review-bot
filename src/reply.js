@@ -5,7 +5,7 @@
 // logged and changes nothing else.
 import { buildReplyMessages, parseReply } from "./prompt.js";
 import { complete } from "./openrouter.js";
-import { rotate } from "./models.js";
+import { rotation } from "./models.js";
 import { renderDiff } from "./diff.js";
 
 const SETTLED_MARKER = "<!-- review-bot settled -->";
@@ -223,7 +223,7 @@ export async function reply({ api, job, cfg, log, slug, resolveThread, apiKey })
 
   const { value, model } = await complete({
     apiKey,
-    models: rotate(cfg.models, cfg.model_runners_up ?? [], cfg),
+    models: rotation(cfg),
     messages: buildReplyMessages({ pr: { number: job.pr, repo: job.repo }, thread, diffText: diff.text, omitted: diff.omitted, cut: diff.cut, checks, slug }),
     accept: parseReply,
     maxTokens: cfg.max_output_tokens,
