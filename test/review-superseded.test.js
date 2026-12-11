@@ -4,6 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { calledOff } from "../src/review.js";
 
 test("a cancelled run is called off before its status flips", () => {
@@ -31,4 +32,9 @@ test("a run that could not be read is not treated as cancelled", () => {
   assert.equal(calledOff(undefined), false);
   assert.equal(calledOff(null), false);
   assert.equal(calledOff({}), false);
+});
+
+test("the review step gets the token superseded() reads its run with", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/review.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^\s+GITHUB_TOKEN: \$\{\{ github\.token \}\}$/m);
 });
