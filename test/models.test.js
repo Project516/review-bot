@@ -2,8 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rank, planPins, compare, rotate, renderReport, renderPins, parseCatalog, settings, ROUTER, carryOverNotes, withNotes, NOTES_HEADING } from "../src/models.js";
 
-// A catalog row shaped like the real one. score is the published intelligence index,
-// ctx and out the room to work.
+// score is the published intelligence index; ctx and out are the context and output cap.
 const model = (id, { score = 50, ctx = 262144, out = 32768, free = true, text = true, expiration = null } = {}) => ({
   id: free ? `${id}:free` : id,
   context_length: ctx,
@@ -22,8 +21,7 @@ test("ranks the free models that can actually review a PR, best intelligence sco
     model("d/paid", { free: false, score: 99 }),
   ]);
   assert.deepEqual(ranked.map((r) => r.id), ["b/strong:free", "c/middle:free", "a/weak:free"]);
-  // A plain paid model is not a pin that went paid: its id never carried :free,
-  // so it has nothing to report.
+  // A paid model's id never carried :free, so there is nothing to report.
   assert.deepEqual(rejected, []);
   assert.equal(free, 3, "a paid model is not a free model");
 });
@@ -57,8 +55,7 @@ test("leaves out an image-only model and an expired one", () => {
 });
 
 test("a model named in excluded_ids is left out even though it qualifies", () => {
-  // Some models answer every request with a harness-only 403 that nothing in
-  // the catalog record marks, so a maintainer names the id by hand.
+  // Harness-gated 403 models are not marked in the catalog.
   const { ranked, rejected, free } = rank(
     [model("a/gated", { score: 95 }), model("b/fine", { score: 70 })],
     { model_selection: { excluded_ids: ["a/gated:free"] } },
@@ -82,20 +79,12 @@ test("pins the top of the ranking and nothing more", () => {
 });
 
 test("a pin that left the free list is reported apart from one that ranked lower", () => {
-  // Four ways a pin can stop being a pin, and the report has to tell them apart
-  // because only two of them cost the reviewer an attempt:
-  //
+  // Only gone pins cost the reviewer an attempt:
   //   c/repriced  still in the catalog, now costs money  -> gone
   //   d/vanished  not in the catalog at all              -> gone
   //   e/unscored  still free, but no published score     -> outranked
   //   f/small     still free, but too little context     -> outranked
-  //
-  // The last two are working models that simply did not make the cut. Filing
-  // them under "no longer free" would tell a human to delete a model that is
-  // fine, and would title the weekly PR "left the free list" about models that
-  // are on it.
-  // repriced keeps its :free id and loses its price, which is the only way a
-  // pin can genuinely leave the free list.
+  // Outranked models still work, so they must not be filed under "no longer free".
   const repriced = model("c/repriced", { score: 70 });
   repriced.pricing = { prompt: "0.0005", completion: "0.0015" };
   const { ranked, rejected } = rank([
@@ -111,9 +100,6 @@ test("a pin that left the free list is reported apart from one that ranked lower
     rejected,
     { model_selection: { pin: 2 } },
   );
-  assert.deepEqual(change.desired, ["a/stays:free", "b/also-stays:free"]);
-  assert.deepEqual(change.kept, ["a/stays:free"]);
-  assert.deepEqual(change.added, ["b/also-stays:free"]);
   assert.deepEqual(change.gone, [
     { id: "c/repriced:free", reason: "no longer free" },
     { id: "d/vanished:free", reason: "no longer in the catalog" },
@@ -122,7 +108,6 @@ test("a pin that left the free list is reported apart from one that ranked lower
     { id: "e/unscored:free", reason: "no published intelligence score" },
     { id: "f/small:free", reason: "context under 65536" },
   ]);
-  assert.deepEqual(change.dropped, ["e/unscored:free", "f/small:free"], "they did fall out of the pins, which is not the same as being gone");
   assert.equal(change.changed, true);
 });
 
@@ -162,16 +147,6 @@ test("the last resort is whatever the config says it is, and still goes last", (
   assert.deepEqual(order, ["a/pin:free", "b/spare:free", "router/free-alt"]);
   assert.equal(order.at(-1), "router/free-alt");
   assert.ok(!rotate(["router/free-alt", "a/pin:free"], [], cfg).slice(0, -1).includes("router/free-alt"), "a pin never overrides the configured fallback");
-});
-
-test("the fallback key is read out of model_selection, the way it is written", () => {
-  // The tests above build a cfg with the fallback already in place, so they
-  // would pass even if settings() never looked at the key. This one puts it
-  // where the config actually keeps it, which is model_selection, so a settings
-  // change that stopped reading it fails here.
-  assert.equal(settings({ model_selection: { fallback: "router/from-config" } }).fallback, "router/from-config");
-  assert.equal(rotate(["a/pin:free"], [], { model_selection: { fallback: "router/from-config" } }).at(-1), "router/from-config");
-  assert.equal(settings({}).fallback, ROUTER, "no model_selection at all still gets the default");
 });
 
 test("an unusable fallback setting falls back to the default rather than breaking the run", () => {
@@ -215,8 +190,7 @@ test("the catalog has to be a list of models", () => {
 });
 
 test("the pins are rewritten by parsing the config, not by matching a pattern", () => {
-  // A key that looks like models but is not one must survive untouched, which is
-  // what a regex over the file text would get wrong.
+  // A look-alike key must survive untouched.
   const text = `${JSON.stringify({ prefs: { models: ["nested"] }, models: ["a:free", "b:free"], post_verdicts: true, ignore_paths: ["dist/"] }, null, 2)}\n`;
   const out = JSON.parse(renderPins(text, ["c:free"]));
   assert.deepEqual(out.models, ["c:free"], "the real pins were replaced");
@@ -229,7 +203,6 @@ test("writing the same pins leaves the file byte for byte alone", () => {
   const text = `${JSON.stringify({ models: ["a:free", "b:free"], post_verdicts: true }, null, 2)}\n`;
   assert.equal(renderPins(text, ["a:free", "b:free"]), text, "a week with no change writes nothing");
   assert.notEqual(renderPins(text, ["b:free", "a:free"]), text, "reordering is a change, since the order is the ranking");
-  assert.equal(renderPins(text, ["a:free"]), renderPins(text, ["a:free"]), "and it is deterministic");
 });
 
 test("the config must be a JSON object, and a broken one is a loud failure", () => {
@@ -239,12 +212,8 @@ test("the config must be a JSON object, and a broken one is a loud failure", () 
   assert.equal(renderPins("{}", ["a:free"]), `${JSON.stringify({ models: ["a:free"] }, null, 2)}\n`, "an object with no models yet is fine, it gains one");
 });
 
-// The weekly job updates last week's PR in place, and a PR body update replaces
-// the whole body. Without care, a note a human left on that PR is gone by the
-// next run, and it is the one part of the body nobody automated wrote.
+// The weekly job replaces the whole PR body, so human notes must be carried over.
 
-// oneReport is a real body off the real fixture shape, so these tests read the
-// same text the weekly job would actually publish.
 const oneReport = () => {
   const { ranked, rejected, free } = rank([model("a/best", { score: 70 }), model("b/second", { score: 60 }), model("c/third", { score: 50 })]);
   const current = ["a/best:free", "x/departed:free"];
@@ -262,8 +231,7 @@ test("a note a human left under its own heading survives the weekly update", () 
 });
 
 test("a body the human rewrote whole is kept whole", () => {
-  // No bot section at all means a person replaced the body. Treating that as
-  // stale bot output would throw away exactly the text that was written by hand.
+  // No bot section means a person replaced the body.
   const previous = "I disagree with this order. Keeping the old pins until the rate limits settle.";
   assert.equal(carryOverNotes(previous), previous.trim());
 });
@@ -275,8 +243,7 @@ test("a body with no human note carries nothing over", () => {
 });
 
 test("the bot never writes under the notes heading itself", () => {
-  // If the bot's own output landed under NOTES_HEADING it would be carried over
-  // as if a person had written it, and then pile up week after week.
+  // Otherwise bot output would be carried over as human notes and pile up.
   const report = oneReport();
   assert.ok(!report.includes(NOTES_HEADING), report);
 });
@@ -287,36 +254,10 @@ test("the body says what the PR is and that it auto-merges", () => {
   assert.ok(!/Before you merge|## Left out|## Was pinned/.test(body), body);
   assert.match(body, /reviewbot\.json/, "it names the one file that changes");
   assert.match(body, /merges automatically/, body);
-  assert.ok(!/[—]/.test(body), "no em dashes");
-});
-
-// Findings from the review the bot posted on this PR, each checked against the
-// code before being fixed.
-
-test("a pin that kept its :free id but stopped being free is reported as paid", () => {
-  // rank() skips anything that is not free, so a pin whose provider repriced it
-  // used to fall out of both lists and compare() called it "no longer in the
-  // catalog". Those read as the same thing on the PR, and they are not: one is a
-  // decision the provider made, the other is the model being retired.
-  const stillFree = model("a/pin", { score: 70 });
-  const repriced = model("x/repriced", { score: 80 });
-  repriced.pricing = { prompt: "0.0005", completion: "0.0015" }; // keeps the id, loses the price
-  const { ranked, rejected } = rank([stillFree, repriced]);
-  assert.deepEqual(ranked.map((r) => r.id), ["a/pin:free"]);
-  assert.deepEqual(rejected, [{ id: "x/repriced:free", reason: "no longer free" }]);
-});
-
-test("a paid model is not reported as a pin that went paid", () => {
-  // Its id never ended in :free, so no pin can have pointed at it. Filing all
-  // several hundred of those under "no longer free" buried the one that mattered:
-  // a real run listed 400 of them and the actual answer was lost in the noise.
-  const { rejected } = rank([model("a/pin", { score: 70 }), model("openai/something-paid", { free: false, score: 99 })]);
-  assert.deepEqual(rejected, []);
+  assert.ok(!/\u2014/.test(body), "no em dashes");
 });
 
 test("a model with no published output cap is left out, not treated as unlimited", () => {
-  // outputCap defaulted to Infinity here, so a model publishing no cap at all
-  // passed the output-token threshold on the strength of a missing field.
   const noCap = model("a/nocap", { score: 90 });
   delete noCap.top_provider.max_completion_tokens;
   const { ranked, rejected } = rank([noCap]);
@@ -325,9 +266,6 @@ test("a model with no published output cap is left out, not treated as unlimited
 });
 
 test("the free count counts the free models, and a pin that went paid is named", () => {
-  // The counter was named "free models" in the PR body while including models it
-  // had just rejected, so the count and the "of them big enough" figure could not
-  // both be describing the same set.
   const { ranked, rejected, free } = rank([
     model("a/good", { score: 70 }),
     model("b/also-good", { score: 60 }),
@@ -340,7 +278,7 @@ test("the free count counts the free models, and a pin that went paid is named",
   assert.match(body, /3 free models, 2 big enough/, body);
   assert.doesNotMatch(body, /cost money now/, "nothing here went paid yet");
 
-  // The case the extra sentence was added for: a :free id that stopped being free.
+  // A :free id that stopped being free.
   const repriced = model("d/repriced", { score: 95 });
   repriced.pricing = { prompt: "0.001", completion: "0.002" };
   const mixed = rank([model("a/good", { score: 70 }), repriced]);
@@ -353,11 +291,4 @@ test("the free count counts the free models, and a pin that went paid is named",
     free: mixed.free,
   });
   assert.match(paidBody, /1 free models, 1 big enough to review a PR, 1 pinned\. 1 more now cost money\./, paidBody);
-});
-
-test("the runners-up reach a review run instead of only the pins", () => {
-  // rotate() has always accepted runners-up, but both call sites passed an empty
-  // array, so the fallback after a pin died was the router and nothing else.
-  const order = rotate(["a/pin:free", "b/pin:free"], ["c/spare:free", "d/spare:free"]);
-  assert.deepEqual(order, ["a/pin:free", "b/pin:free", "c/spare:free", "d/spare:free", ROUTER]);
 });

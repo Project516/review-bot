@@ -1,9 +1,8 @@
-// Answers a reply on one of the bot's own inline review comments: read the
-// thread, the diff and the check results at head, ask the model whether the
-// concern still stands, post the reply, and when it is settled, resolve the
-// thread and lift a CHANGES_REQUESTED review once every thread it raised is
-// settled. The settled marker is the state that counts; a resolve that fails
-// is logged and changes nothing else.
+// Answers a reply on one of the bot's inline review comments: asks the model
+// whether the concern still stands and posts the reply. When settled, resolves
+// the thread and lifts a CHANGES_REQUESTED review once every thread it raised
+// is settled. The settled marker is the state that counts; a failed resolve is
+// logged and changes nothing else.
 import { buildReplyMessages, parseReply } from "./prompt.js";
 import { complete } from "./openrouter.js";
 import { rotate } from "./models.js";
@@ -23,10 +22,7 @@ function parseHeld(body) {
   return { ids: (m?.[1] ?? "").split(",").filter(Boolean).map(Number), own: Boolean(m?.[2]) };
 }
 
-// THREADS_QUERY is shared by review.js, which uses it to find already-settled
-// points to keep out of a fresh review, and by reply.js, which uses it to
-// find the thread a reply belongs to.
-export const THREADS_QUERY = `
+const THREADS_QUERY = `
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -77,7 +73,6 @@ export function isBot(login, slug) {
   return isGraphQLBot(login, `${slug}[bot]`);
 }
 
-// findThread locates the thread whose root comment is the one being replied to.
 export function findThread(threads, rootId) {
   return threads.find((t) => t.comments.nodes[0]?.databaseId === rootId);
 }
@@ -87,7 +82,7 @@ function latestComment(thread) {
   return nodes[nodes.length - 1];
 }
 
-// botReplyCount counts the bot's own replies, not counting the root comment.
+// Counts the bot's replies, excluding the root comment.
 function botReplyCount(thread, slug) {
   return thread.comments.nodes.slice(1).filter((c) => isGraphQLBot(c.author?.login, slug)).length;
 }
@@ -99,7 +94,7 @@ export function isSettled(thread, slug) {
   return isGraphQLBot(last?.author?.login, slug) && last.body.includes(SETTLED_MARKER);
 }
 
-// isOpenPoint is a thread the bot started that nobody has settled or resolved.
+// A thread the bot started that nobody has settled or resolved.
 export function isOpenPoint(thread, slug) {
   return isGraphQLBot(thread.comments.nodes[0]?.author?.login, slug) && !thread.isResolved && !isSettled(thread, slug);
 }
@@ -127,12 +122,11 @@ export function latestBotReview(reviews, slug) {
 
 // shouldApprove decides whether settling `thread` clears the bot's last
 // review. A CHANGES_REQUESTED review must still apply to the current head,
-// have no stray comments left over, and every thread it rooted must be
-// settled, counting `thread` itself since its marker was just posted. A
-// COMMENTED review lifts only when it carries a held marker and every thread
-// the marker covers is settled now. review is REST data (`id`), threads are GraphQL
-// (`databaseId`); the numbers match. `thread` may be omitted for a COMMENTED
-// review.
+// have no stray comments, and have every thread it rooted settled, counting
+// `thread` itself since its marker was just posted. A COMMENTED review lifts
+// only when it carries a held marker and every thread the marker covers is
+// settled. review is REST data (`id`), threads are GraphQL (`databaseId`); the
+// numbers match. `thread` may be omitted for a COMMENTED review.
 export function shouldApprove({ review, threads, thread, slug, headRefOid, postVerdicts, truncated = false }) {
   if (!postVerdicts) return { approve: false, reason: "post_verdicts is false" };
   if (truncated) return { approve: false, reason: "too many threads to check them all" };
@@ -165,8 +159,7 @@ function shouldLiftHeld({ review, threads, thread, slug, headRefOid }) {
   return { approve: true, reason: "all points that held the last review are settled" };
 }
 
-// unsettledOwn counts the threads `review` started that are not settled,
-// other than `thread`.
+// Counts the threads `review` started that are not settled, other than `thread`.
 function unsettledOwn({ review, threads, thread, slug }) {
   return threads.filter((t) => t.comments.nodes[0]?.pullRequestReview?.databaseId === review.id && t.id !== thread?.id && !isSettled(t, slug)).length;
 }
@@ -255,10 +248,9 @@ export async function reply({ api, job, cfg, log, slug, resolveThread, apiKey })
   await approveIfSettled({ api, repo: job.repo, pr: job.pr, thread, slug, cfg, model, log });
 }
 
-// approveIfSettled re-reads the threads and the bot's latest review and
-// approves the head when shouldApprove says the last review is cleared. The
-// re-read matters: a reply in another thread of the same review may have
-// settled it while the model was thinking.
+// Re-reads the threads and the bot's latest review, and approves the head when
+// shouldApprove clears it. A reply in another thread of the same review may
+// have settled it while the model was thinking.
 export async function approveIfSettled({ api, repo, pr, thread, slug, cfg, model, log }) {
   const fresh = await fetchThreads(api.graphql, repo, pr);
   const reviews = await api.paginate(`/repos/${repo}/pulls/${pr}/reviews`);

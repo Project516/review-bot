@@ -1,8 +1,5 @@
-// Tests for the house style applied to model output.
-//
-// The rule under test is not "no em dash" on its own, it is "no em dash and
-// still readable prose". A rewrite that mangles the sentence fails here even
-// when it removes the dash, because a broken review is worse than a dashed one.
+// The rule under test is "no em dash and still readable prose": a rewrite that
+// mangles the sentence fails even when it removes the dash.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,8 +21,8 @@ test("a matched pair of dashes becomes a pair of commas", () => {
 });
 
 test("a dash after a finished sentence becomes a space, not a second full stop", () => {
-  // The failure that made this rule: "ended.." , then "ended. ." . The left side
-  // already carries its own punctuation, so the dash can only be a space.
+  // The left side carries its own punctuation, so the dash can only be a space
+  // ("ended.." and "ended. ." are wrong).
   const out = stripEmDashes("already ended. — Next sentence.");
   assert.equal(out, "already ended. Next sentence.");
   assert.doesNotMatch(out, /\.\./, out);
@@ -37,8 +34,7 @@ test("a dash inside parentheses becomes a space, keeping the brackets", () => {
 });
 
 test("a run of dashes does not leave a space behind each one", () => {
-  // The double space came from keeping the space the replacement had already
-  // supplied, so this pins the join rather than the punctuation.
+  // Pins the join: the space the replacement supplied must not be doubled.
   assert.equal(stripEmDashes("A — B — C — D chain"), "A, B, C, D chain");
   for (const run of ["A — B", "x — y — z", "one — two — three — four"]) {
     assert.doesNotMatch(stripEmDashes(run), /  /, `doubled space in: ${run}`);
@@ -93,9 +89,8 @@ test("a non-string is returned as it came in", () => {
 });
 
 test("every realistic case ends up dash free and grammatical", () => {
-  // The cases that came out of a real review run, which is where the awkward
-  // shapes turn up: paired asides, sentences that already ended, and dashes
-  // jammed against punctuation.
+  // Awkward shapes: paired asides, sentences that already ended, and dashes
+  // against punctuation.
   const cases = [
     "The value — which is null here — is never checked.",
     "This is a bug — the loop breaks early.",

@@ -2,9 +2,9 @@
 // it; this guarantees it, because asking a model is not a guarantee.
 //
 // A dash becomes a comma between clause halves, or a space after a finished
-// sentence. Those two stay grammatical wherever a dash can appear. Guessing at a
-// colon or a semicolon was tried and put colons mid-sentence, so a dash that
-// cannot be classified is left alone: a mangled review is worse than a dashed one.
+// sentence. Those two stay grammatical wherever a dash can appear. A dash that
+// cannot be classified is left alone: guessing a colon or semicolon put colons
+// mid-sentence, and a mangled review is worse than a dashed one.
 //
 // GitHub runs a LaTeX math pass over rendered HTML text nodes, so two bare
 // dollar signs on the same line (like $HOME and "${foo}") turn everything

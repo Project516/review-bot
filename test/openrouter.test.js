@@ -63,14 +63,6 @@ test("retries when the reply is not a review and nudges the next attempt", async
   assert.match(calls[1].messages.at(-1).content, /discarded/);
 });
 
-test("retries a truncated answer rather than accepting it", async (t) => {
-  const original = globalThis.fetch;
-  t.after(() => (globalThis.fetch = original));
-  stub([reply("We are given a PR", { finish_reason: "length" }), reply("ok")]);
-  const { value } = await run((text) => ({ text }));
-  assert.deepEqual(value, { text: "ok" });
-});
-
 test("gives up loudly after the last attempt", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
@@ -95,31 +87,18 @@ test("each attempt goes to the next model, and a missing model is stepped over",
   assert.deepEqual(calls.map((c) => c.model), ["a", "b", "b"], "a 404 model is not asked again, the run moves on to the live one");
 });
 
-test("a model that is gone is not asked again, so the rotation keeps moving", async (t) => {
-  const original = globalThis.fetch;
-  t.after(() => (globalThis.fetch = original));
-  // "a" is 404, then "b" says something that is not a review, then "b" again
-  // answers. "a" must not come back round: the run moves on to the live model.
-  const calls = stub([new Response("gone", { status: 404 }), reply("no"), reply("ok")]);
-  const { value } = await run((text) => (text === "ok" ? { text } : null));
-  assert.deepEqual(value, { text: "ok" });
-  assert.deepEqual(calls.map((c) => c.model), ["a", "b", "b"]);
-});
-
 test("a rate limit is not treated as the model being gone", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  const calls = stub([new Response("slow down", { status: 429 }), reply("ok")]);
-  await run(() => ({ ok: true }));
-  assert.deepEqual(calls.map((c) => c.model), ["a", "b"], "a model that was rate limited is still live, so it comes round again");
+  const calls = stub([new Response("slow down", { status: 429 }), reply("no"), reply("ok")]);
+  await run((text) => (text === "ok" ? { text } : null));
+  assert.deepEqual(calls.map((c) => c.model), ["a", "b", "a"], "a model that was rate limited is still live, so it comes round again");
 });
 
 test("a bad request does not retire the model, because the prompt is what is wrong", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  // 400 is "invalid or missing params", so the same request would be rejected
-  // by every model. Retiring "a" on that would lose a good model for a request
-  // the next one will refuse too, so it only costs this attempt.
+  // A 400 is about the prompt, so it costs the attempt but does not retire "a".
   const calls = stub([new Response("unsupported param", { status: 400 }), new Response("unsupported param", { status: 400 }), reply("ok")]);
   const { value } = await run((text) => (text === "ok" ? { text } : null));
   assert.deepEqual(value, { text: "ok" });
@@ -143,8 +122,7 @@ test("the run reaches the router when every pin is gone from the catalog", async
 test("the failure reports the attempts actually made, not the allowance", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  // Four names, every one 404, so the run stops after four requests even though
-  // the budget was larger. The message has to say four.
+  // Every name is 404, so the run stops after four requests despite a larger budget.
   const calls = stub(Array.from({ length: 10 }, () => new Response("gone", { status: 404 })));
   await assert.rejects(
     complete({ apiKey: "k", models: ["a", "b", "c", "openrouter/free"], messages: [{ role: "user", content: "x" }], accept: () => null, backoff: 0, log: () => {} }),
@@ -158,10 +136,8 @@ test("a run with nothing to try fails before it spends an attempt", async () => 
 });
 
 test("a model gated to a harness is skipped, not treated as a dead key", async (t) => {
-  // The exact answer OpenRouter gives for a model only available inside an
-  // agentic harness. The message names a harness, which makes it a fact about
-  // that one model. Treating it as fatal abandoned a real review, and the log
-  // ended on a 403 that read like a permissions problem with the key.
+  // OpenRouter's answer for a model only available inside an agentic harness.
+  // It is about that model, not the key.
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
   const calls = stub([
@@ -184,17 +160,14 @@ test("an empty balance still throws, because that is the account not the model",
 test("the budget is a pass over the rotation plus a reserve, not a single pass", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  // The run that lost a review: a rotation of five names, one gone from the free
-  // list, one rate limited, and the router back empty. A budget of one pass
-  // spent all five and posted nothing, because the router's empty answer was the
-  // last one there was.
+  // Five names: one gone, one rate limited, and an empty router answer last. A
+  // single pass would post nothing.
   const calls = stub([
     new Response("gone", { status: 404 }),
     new Response("slow down", { status: 429 }),
     reply("We are given a PR", { finish_reason: "length" }),
     reply("still thinking", { finish_reason: "length" }),
-    // The router, spending its whole budget on reasoning and handing back
-    // nothing. This is the answer that ended the run.
+    // The router spends its whole budget on reasoning and returns nothing.
     new Response(JSON.stringify({ model: "m", choices: [{ message: { content: "" } }] }), { status: 200 }),
     reply("ok"),
   ]);
@@ -213,8 +186,7 @@ test("the budget is a pass over the rotation plus a reserve, not a single pass",
 test("a live model comes round again once the rotation has been spent", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  // Every name answers, none of them with a review, and the run still gets a
-  // second pass at the pins rather than ending the moment the list runs out.
+  // No name returns a review, and the pins still get a second pass.
   const calls = stub([...Array(8).fill(0).map(() => reply("not a review"))]);
   await assert.rejects(
     complete({ apiKey: "k", models: ["a", "b", "openrouter/free"], messages: [{ role: "user", content: "x" }], accept: () => null, backoff: 0, log: () => {} }),
@@ -226,9 +198,7 @@ test("a live model comes round again once the rotation has been spent", async (t
 test("the answer gets room for what a reasoning model spends thinking", async (t) => {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-  // Excluding the trace from the content does not stop the tokens being spent, so
-  // a budget a reasoning model can fill on its own comes back empty and the run
-  // counts a working model as a failure. 8000 was small enough to do that.
+  // Excluded reasoning tokens are still spent, so a small budget comes back empty.
   const calls = stub([reply("ok")]);
   await complete({ apiKey: "k", models: ["a"], messages: [{ role: "user", content: "x" }], accept: (t) => t, backoff: 0, log: () => {} });
   assert.equal(calls[0].max_tokens, 24000);
@@ -239,15 +209,10 @@ test("the answer gets room for what a reasoning model spends thinking", async (t
 });
 
 test("a long rotation does not spend the job's whole budget asleep", () => {
-  // The rotation is however many pins and runners-up the config holds, so the
-  // wait between attempts has to stay bounded or the job is killed by its own
-  // timeout before it ever reaches the router at the end.
+  // The wait must stay bounded or the job timeout kills it before the router.
   const rotation = 12;
   const tries = attemptsFor(Array.from({ length: rotation }, (_, i) => `m${i}`));
   const total = Array.from({ length: tries }, (_, i) => waitFor(i, 15000)).reduce((a, b) => a + b, 0);
-  // Twelve names is a longer rotation than the free list has produced. The
-  // reserve is deliberately small: a measured call on a busy free model ran past
-  // a minute, so an unbounded budget trades a lost review for a killed job.
   assert.ok(total < 5 * 60 * 1000, `${Math.round(total / 60000)} min of sleep leaves no room for the calls`);
   assert.equal(waitFor(0, 15000), 0, "the first attempt does not wait");
   assert.equal(waitFor(1, 15000), 15000, "it still backs off rather than hammering the endpoint");

@@ -94,11 +94,10 @@ const VERDICTS = new Set(["approve", "comment", "request_changes"]);
 const THINK = /<(think|thinking|reasoning|analysis)>[\s\S]*?<\/\1>/gi;
 const FENCE = /```(?:json)?\s*([\s\S]*?)```/i;
 
-// firstValid is lenient about what surrounds the JSON and strict about the
-// JSON itself: it tries the fenced block, the whole reply, then the outermost
-// braces, and returns whatever coerce() accepts first. Used by both parsers so
-// a bare safety classifier verdict, prose, or a chain of thought that ran out
-// of tokens before the JSON is rejected the same way in each.
+// firstValid tries the fenced block, the whole reply, then the outermost
+// braces, and returns whatever coerce() accepts first. Both parsers use it, so
+// a bare classifier verdict, prose, or a chain of thought cut off before the
+// JSON is rejected the same way in each.
 function firstValid(text, coerce) {
   const cleaned = text.replace(THINK, "");
   const brace = cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1);
@@ -146,7 +145,6 @@ function coerceReview(candidate) {
   };
 }
 
-// parseReply returns null when the reply is not a usable thread reply.
 export function parseReply(text) {
   return firstValid(text, coerceReply);
 }
@@ -253,9 +251,9 @@ function checksNote(checks) {
 }
 
 // buildReplyMessages describes one review thread: the root comment's location,
-// the whole PR diff at head (renderDiff output), the check runs at head
-// (fetchChecks output, null when unknown), and every comment so far with
-// the bot's own marked as "you" using slug, the App's bot login.
+// the PR diff at head (renderDiff output), the check runs at head (fetchChecks
+// output, null when unknown), and every comment so far, the bot's own marked
+// as "you" using slug, the App's bot login.
 export function buildReplyMessages({ pr, thread, diffText, omitted = [], cut = [], checks = null, slug, date = today() }) {
   const nodes = thread.comments.nodes;
   const root = nodes[0];

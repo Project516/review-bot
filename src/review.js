@@ -82,12 +82,9 @@ async function main() {
     return;
   }
   const marker = `<!-- review-bot head=${pr.head.sha} -->`;
-  // Asked here and again just before the post, and asked of a forced
-  // review too. The marker says this head has been read already, and a
-  // /review typed while the automatic review was still working is looking
-  // at the same diff the automatic one is looking at, so the second one has
-  // nothing to add. The gap between the two asks is one model call, which
-  // is long enough for a competing run to finish and post in between.
+  // Asked again just before the post, and of a forced review too: a /review
+  // typed during the automatic run sees the same diff. A competing run can
+  // finish and post between the two asks.
   const alreadyReviewed = async () => {
     const reviews = await api.paginate(`${base}/pulls/${job.pr}/reviews`);
     return reviews.some((r) => r.body?.includes(marker));
@@ -139,10 +136,9 @@ async function main() {
       log(`repository unreadable at head, reviewing on the diff alone: ${e.message}`);
     }
 
-    // The model sees a diff and nothing else, so a claim it cannot check from the
-    // diff comes out as a guess. Hand it the code around each change at head, what
-    // else sits beside the files it adds, and the check runs at head, so those
-    // guesses stop.
+    // A claim the model cannot check from the diff comes out as a guess, so it
+    // gets the code around each change at head, what sits beside added files,
+    // and the check runs.
     let facts = "";
     try {
       const context = tree ? headContext(tree, files, cfg) : null;
@@ -150,7 +146,7 @@ async function main() {
       const checks = checksBrief(await fetchChecks(api, job.repo, pr.head.sha, log));
       facts = renderFacts({ context, siblings, checks, pr: prFacts({ files, baseRef: pr.base.ref }), max_chars: cfg.max_facts_chars });
       const shown = [...(context?.values() ?? [])].filter(Boolean).length;
-      log(`facts: ${shown} files with surrounding code, ${[...siblings.keys()].filter((k) => !k.endsWith("/")).length} folders listed, checks ${checks ? "read" : "unavailable"}`);
+      log(`facts: ${shown} files with surrounding code, ${siblings.size} folders listed, checks ${checks ? "read" : "unavailable"}`);
     } catch (e) {
       log(`facts unavailable, reviewing on the diff alone: ${e.message}`);
     }
@@ -189,11 +185,9 @@ async function main() {
   const body = (extra) => [review.summary, sync && !sync.empty ? sync.note : "", outcome.note, extra.length ? `**Other notes**\n${extra.map(fmtStray).join("\n")}` : "", footer(model, review.verdict, footerMarker)].filter(Boolean).join("\n\n");
   const event = cfg.post_verdicts ? VERDICT_EVENT[review.verdict] : "COMMENT";
 
-  // Nothing has been published up to here, so this is the last cheap moment
-  // to notice the run was superseded. A run that something replaced is
-  // marked cancelled without the runner signalling node, so it used to carry
-  // on and post a review several seconds after the run that replaced it had
-  // already started. Reading the run back is the only barrier that works.
+  // Nothing is published yet, so this is the last cheap point to notice the
+  // run was superseded. The runner never signals node on a cancelled run, so
+  // reading the run back is the only barrier.
   if (await superseded()) {
     log("run was cancelled while the model worked, not posting");
     return;

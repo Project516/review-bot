@@ -1,6 +1,5 @@
-// Reads the repository at the head commit, so a review can check a claim
-// against the code instead of guessing. The tree is downloaded once into a
-// scratch directory on the runner and read with grep and the filesystem.
+// Reads the repository at the head commit so a review can check a claim against
+// the code. The tree is downloaded once into a scratch directory.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +11,6 @@ import { gutter, ignored, validLines } from "./diff.js";
 const MAX_TREE_BYTES = 200e6;
 const MAX_FILE_BYTES = 1e6;
 
-// downloadTree extracts the repository at sha and returns the directory.
 export async function downloadTree(token, repo, sha, { maxBytes = MAX_TREE_BYTES } = {}) {
   const res = await fetch(`https://api.github.com/repos/${repo}/tarball/${sha}`, {
     headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "review-bot" },
@@ -40,8 +38,8 @@ export async function downloadTree(token, repo, sha, { maxBytes = MAX_TREE_BYTES
   return dir;
 }
 
-// readFileAt reads a file inside dir. A symlink in a pull request could point
-// at the runner's own files, so anything that resolves outside dir is refused.
+// A symlink in a pull request could point at the runner's own files, so
+// anything that resolves outside dir is refused.
 export function readFileAt(dir, path) {
   try {
     const root = realpathSync(dir);
@@ -56,9 +54,7 @@ export function readFileAt(dir, path) {
 
 export const textsOf = (text) => new Map(text.split("\n").map((t, i) => [i + 1, t]));
 
-// windowOf renders numbered lines from texts (line number to text) from
-// before lines above to after lines below each line in centers, leaving out the
-// lines in skip. A marker stands for any gap.
+// texts maps line number to text. A marker stands for any gap.
 export function windowOf(texts, centers, before = 12, after = before, skip = new Set()) {
   const keep = new Set();
   for (const c of centers) for (let n = c - before; n <= c + after; n++) if (texts.has(n) && !skip.has(n)) keep.add(n);
@@ -72,11 +68,8 @@ export function windowOf(texts, centers, before = 12, after = before, skip = new
   return out.join("\n");
 }
 
-// headContext maps each modified file to its code around the changed lines at
-// head, numbered the way the diff is and without the lines the diff already
-// shows. A file the pull request adds is already
-// shown whole in the diff, so only a modified file is listed, and one that cannot
-// be read is null.
+// Added files are already shown whole in the diff, so only modified files are
+// listed. A file that cannot be read is null.
 export function headContext(dir, files, { ignore_paths = [] } = {}) {
   const out = new Map();
   for (const f of files) {
@@ -87,7 +80,6 @@ export function headContext(dir, files, { ignore_paths = [] } = {}) {
   return out;
 }
 
-// addedLines are the new-side line numbers a patch adds.
 function addedLines(patch) {
   const lines = [];
   let n = 0;
@@ -100,10 +92,9 @@ function addedLines(patch) {
   return lines;
 }
 
-// identifiers pulls the names a finding mentions, the quoted ones first. A plain
-// word is skipped: it is as likely to be a package, a folder or English as a
-// declaration, while a code name carries an underscore or a capital past its
-// first letter.
+// A plain word is skipped: it is as likely to be a package, a folder or English
+// as a declaration. A code name has an underscore or a capital past its first
+// letter.
 export function identifiers(text, max = 8) {
   const names = new Set();
   const code = (span) => {
@@ -117,8 +108,7 @@ export function identifiers(text, max = 8) {
 const DECL = "(def|class|function|func|fn|struct|enum|trait|interface|type|const|let|var|val|fun|record|object|impl)";
 const MODIFIERS = "((export|pub|public|private|protected|static|async|final|abstract|default|extern|unsafe|override)[[:space:]]+)*";
 
-// definitionsOf finds where each name is declared and shows the lines from
-// there on, which is where a signature and its docs sit.
+// Shows the lines from each declaration on, where the signature and docs sit.
 export function definitionsOf(dir, names, { hits = 2, lines = 10, ignore_paths = [] } = {}) {
   const out = [];
   for (const name of names) {

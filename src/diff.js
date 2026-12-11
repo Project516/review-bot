@@ -1,6 +1,5 @@
-// Helpers over the /pulls/:n/files response: which files to skip, which
-// new-side line numbers exist in a patch, and how to render the diff inside
-// a character budget.
+// Helpers over the /pulls/:n/files response: skipped files, commentable
+// new-side lines, and the diff rendered inside a character budget.
 
 export function ignored(path, patterns = []) {
   const base = path.slice(path.lastIndexOf("/") + 1);
@@ -11,9 +10,8 @@ export function ignored(path, patterns = []) {
   });
 }
 
-// newSide walks a patch and yields each line with its line number in the new
-// file, or null for a line that has none (hunk headers, removed lines, "no
-// newline" markers).
+// Yields each line with its new-file line number, or null for lines that have
+// none (hunk headers, removed lines, "no newline" markers).
 function* newSide(patch) {
   let n = 0;
   for (const line of patch?.split("\n") ?? []) {
@@ -29,15 +27,13 @@ function* newSide(patch) {
   }
 }
 
-// validLines lists the RIGHT-side line numbers a review comment may attach to:
-// added and context lines in the patch's hunks.
+// RIGHT-side lines a review comment may attach to: added and context lines.
 export function validLines(patch) {
   const lines = new Set();
   for (const [, n] of newSide(patch)) if (n !== null) lines.add(n);
   return lines;
 }
 
-// lineTexts maps each commentable new-side line number to its text.
 export function lineTexts(patch) {
   const out = new Map();
   for (const [line, n] of newSide(patch)) if (n !== null) out.set(n, line.slice(1));
@@ -46,8 +42,8 @@ export function lineTexts(patch) {
 
 export const gutter = (n) => String(n ?? "").padStart(6) + "  ";
 
-// numbered prefixes every new-side line with its line number, so the model reads
-// the number off the page instead of counting from the hunk header.
+// The model reads line numbers off the page instead of counting from the hunk
+// header.
 function numbered(patch) {
   return [...newSide(patch)].map(([line, n]) => gutter(n) + line).join("\n");
 }
@@ -57,11 +53,9 @@ const MIN_SHOWN = 1500;
 
 const squash = (s) => s.replace(/\s+/g, " ").trim();
 
-// anchorByQuote checks each comment's line against the text the model says it
-// is about. A comment whose line holds that text stays. One that points
-// elsewhere moves to the only line in the file that does, and otherwise loses its
-// line, so it is listed in the review body instead of landing on the wrong code.
-// A comment with no quote is left alone.
+// A comment whose line does not hold its quoted text moves to the only line that
+// does, or loses its line, so it never lands on the wrong code. A comment with
+// no quote is left alone.
 export function anchorByQuote(comments, patches) {
   return comments.map((c) => {
     const quote = squash(c.quote?.split("\n")[0] ?? "");
@@ -73,12 +67,10 @@ export function anchorByQuote(comments, patches) {
   });
 }
 
-// settleVerdict turns the model's verdict into the one that is posted. The bot
-// is the gate for auto-merge, so a review that has nothing to fix approves,
-// whatever the model called it, and low-severity comments ride along on the
-// approval. Only a review that could not be done properly stays a comment, and
-// it says why in a note. A request for changes needs a comment that survived
-// the audit.
+// The bot gates auto-merge, so a review with nothing to fix approves whatever
+// the model called it. Only a review that could not be done properly stays a
+// comment, with a note saying why. A request for changes needs a comment that
+// survived the audit.
 //
 //   kept       the comments left after the audit
 //   unchecked  the audit could not run
@@ -105,10 +97,8 @@ export function settleVerdict({ verdict, kept, unchecked = false, unseen = [], o
   return { verdict: verdict === "request_changes" && kept.length ? "request_changes" : "approve", note: "" };
 }
 
-// splitComments sorts model comments into inline (a real line in the diff)
-// and stray (everywhere else). A review that requests changes needs an inline
-// comment: replies settle threads, and a request with no thread under it could
-// never be cleared, so it becomes a comment.
+// A request for changes needs an inline comment: replies settle threads, and a
+// request with no thread under it could never be cleared.
 export function splitComments(comments, valid, verdict) {
   const inline = [];
   const stray = [];
@@ -121,11 +111,9 @@ export function splitComments(comments, valid, verdict) {
 
 const TEST_PATH = /(^|\/)(tests?|__tests__|spec|specs)(\/|$)|[._-](test|spec)\.[^/]*$|(^|\/)test_[^/]*$/i;
 
-// renderDiff produces the markdown the model reads, the files it did not get to
-// see and why, and the files it saw only the start of. Source files are drawn
-// before test files so a tight budget is spent on the code under review, and a
-// file that does not fit whole is cut rather than dropped when there is room for
-// a useful part of it. The file named in first is drawn before any other.
+// Source files are drawn before test files so a tight budget goes to the code
+// under review. A file that does not fit is cut, not dropped, when a useful part
+// fits. The file named in first goes before any other.
 export function renderDiff(files, { ignore_paths = [], max_diff_chars = 60000, first } = {}) {
   const perFile = Math.floor(max_diff_chars / 3);
   const omitted = [];

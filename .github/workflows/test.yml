@@ -17,4 +17,5 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+      - run: node scripts/lint.js
       - run: node --test

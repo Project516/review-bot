@@ -48,12 +48,23 @@ webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> O
 | `max_diff_chars`, `max_facts_chars`, `max_verify_chars` | budgets for what the model is sent |
 | `max_output_tokens` | room for one answer, enough for a reasoning model's thinking |
 | `ignore_paths` | exact names, `*.suffix`, or `dir/` prefixes to skip |
-| `sync_branch_prefixes` | branch prefixes of upstream sync PRs, empty by default. A merge-commit head on one is reviewed only where it differs from the upstream parent |
+| `sync_branch_prefixes` | branch prefixes of upstream sync PRs. A merge-commit head on one is reviewed only where it differs from the upstream parent |
 
-## More
+## Deploy
 
-The code is the documentation. `AGENTS.md` has the design rules, layout and
-glossary. `pnpm test` runs the tests, and the comments in `src/review.js` show
-how to run the reviewer by hand.
+The `Deploy worker` workflow deploys the Worker on each push to `master` that
+touches `worker/`. Run it by hand after you change `REVIEWBOT_POLICY`. The
+reviewer itself needs no deploy: the `Review` workflow runs the code on
+`master`.
+
+## Make a change
+
+1. Branch off `master`.
+2. Run `pnpm test`. It runs the repo lint and every test, and CI runs the same.
+3. Open a PR and fill in the template. The bot reviews it.
+
+To run the reviewer by hand against one PR, see the `readJob` comment in
+`src/review.js`. It posts a real review. [AGENTS.md](AGENTS.md) has the design
+rules and [docs/glossary.md](docs/glossary.md) the terms.
 
 AGPL-3.0-only, see `LICENSE`.
