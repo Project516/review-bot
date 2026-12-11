@@ -201,7 +201,7 @@ export async function fetchChecks(api, repo, sha, log) {
     const runs = res.check_runs.map((c) => ({ name: c.name, status: c.status, conclusion: c.conclusion }));
     return { runs, more: Math.max(0, res.total_count - runs.length) };
   } catch (e) {
-    log(`reply: checks unavailable: ${e.message}`);
+    log(`checks unavailable: ${e.message}`);
     return null;
   }
 }

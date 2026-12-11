@@ -45,6 +45,12 @@ test("leaves out a model too small for a PR diff or a review", () => {
   );
 });
 
+test("a pin's output cap fits the max_tokens every review asks for", () => {
+  const { ranked, rejected } = rank([model("a/roomy", { out: 32768 }), model("b/short", { out: 20000 })], { max_output_tokens: 24000 });
+  assert.deepEqual(ranked.map((r) => r.id), ["a/roomy:free"]);
+  assert.deepEqual(rejected, [{ id: "b/short:free", reason: "output cap under 24000" }]);
+});
+
 test("leaves out an image-only model and an expired one", () => {
   const { ranked, rejected } = rank([
     model("a/vision-only", { score: 95, text: false }),

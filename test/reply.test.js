@@ -145,7 +145,7 @@ test("fetchChecks keeps name, status and conclusion, counts runs past the first 
   const lines = [];
   const denied = { get: async () => { throw new Error("403"); } };
   assert.equal(await fetchChecks(denied, "o/r", "abc", (l) => lines.push(l)), null);
-  assert.deepEqual(lines, ["reply: checks unavailable: 403"]);
+  assert.deepEqual(lines, ["checks unavailable: 403"]);
 });
 
 test("an open point is a bot thread nobody has settled or resolved", () => {

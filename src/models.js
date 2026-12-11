@@ -57,6 +57,8 @@ function expired(m, now) {
 
 export function rank(models, cfg = {}, now = Date.now()) {
   const { min_context, min_completion_tokens, excluded_ids } = settings(cfg);
+  // Every review asks for max_output_tokens, so a smaller cap cannot answer it.
+  const minOutput = Math.max(min_completion_tokens, num(cfg.max_output_tokens) ?? 0);
   const ranked = [];
   const rejected = [];
   let free = 0;
@@ -82,7 +84,7 @@ export function rank(models, cfg = {}, now = Date.now()) {
       !speaksText(m) ? "not a text model" :
       score == null ? "no published intelligence score" :
       (num(m.context_length) ?? 0) < min_context ? `context under ${min_context}` :
-      outputCap(m) < min_completion_tokens ? `output cap under ${min_completion_tokens}` :
+      outputCap(m) < minOutput ? `output cap under ${minOutput}` :
       null;
     if (reason) {
       rejected.push({ id, reason });
