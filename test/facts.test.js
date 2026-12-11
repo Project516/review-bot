@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { siblingsOf, checksBrief, prFacts, renderFacts } from "../src/facts.js";
+import { fetchChecks } from "../src/reply.js";
 
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 
@@ -47,11 +48,16 @@ test("each folder is listed once, however many files came from it", async () => 
 });
 
 test("the checks at head are the evidence, so a build outcome is not predicted", () => {
-  assert.equal(checksBrief([{ name: "Test", status: "completed", conclusion: "success" }]), "- Test: success");
-  assert.equal(checksBrief([{ name: "Lint", status: "in_progress", conclusion: null }]), "- Lint: in_progress");
-  assert.equal(checksBrief([{ name: "a", status: "completed", conclusion: "failure" }, { name: "b", status: "completed", conclusion: "success" }], { more: 3 }), "- a: failure\n- b: success\n- and 3 more");
+  assert.equal(checksBrief({ runs: [{ name: "Test", status: "completed", conclusion: "success" }], more: 0 }), "- Test: success");
+  assert.equal(checksBrief({ runs: [{ name: "Lint", status: "in_progress", conclusion: null }], more: 0 }), "- Lint: in_progress");
+  assert.equal(checksBrief({ runs: [{ name: "a", status: "completed", conclusion: "failure" }, { name: "b", status: "completed", conclusion: "success" }], more: 3 }), "- a: failure\n- b: success\n- and 3 more");
   assert.equal(checksBrief(null), null, "no checks is nothing to show, not a placeholder");
-  assert.equal(checksBrief([]), null);
+  assert.equal(checksBrief({ runs: [], more: 0 }), null);
+});
+
+test("what fetchChecks reads is what checksBrief shows", async () => {
+  const api = { get: async () => ({ total_count: 3, check_runs: [{ name: "test", status: "completed", conclusion: "failure" }] }) };
+  assert.equal(checksBrief(await fetchChecks(api, "o/r", "abc", () => {})), "- test: failure\n- and 2 more");
 });
 
 test("the facts block names what was not available, so a gap is not read as an all-clear", () => {

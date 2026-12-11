@@ -13,8 +13,8 @@ const RETRYABLE = [400, 403, 404, 429];
 const MAX_BACKOFF = 20000;
 
 // Must clear what a reasoning model spends thinking: excluded tokens are still
-// spent, and a model that uses all of them returns an empty completion. Stays
-// under the output cap the pins are ranked for.
+// spent, and a model that uses all of them returns an empty completion. rank()
+// in models.js keeps out any pin whose output cap is under max_output_tokens.
 const DEFAULT_MAX_TOKENS = 24000;
 
 export const waitFor = (attempt, backoff, cap = MAX_BACKOFF) => Math.min(backoff * attempt, cap);

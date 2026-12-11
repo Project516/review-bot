@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rank, planPins, compare, rotate, renderReport, renderPins, parseCatalog, settings, ROUTER, carryOverNotes, withNotes, NOTES_HEADING } from "../src/models.js";
+import { rank, planPins, compare, rotate, rotation, renderReport, renderPins, parseCatalog, settings, ROUTER, carryOverNotes, withNotes, NOTES_HEADING } from "../src/models.js";
 
 // score is the published intelligence index; ctx and out are the context and output cap.
 const model = (id, { score = 50, ctx = 262144, out = 32768, free = true, text = true, expiration = null } = {}) => ({
@@ -43,6 +43,12 @@ test("leaves out a model too small for a PR diff or a review", () => {
     rejected.map((r) => `${r.id}: ${r.reason}`),
     ["a/tiny-context:free: context under 65536", "b/tiny-output:free: output cap under 16384"],
   );
+});
+
+test("a pin's output cap fits the max_tokens every review asks for", () => {
+  const { ranked, rejected } = rank([model("a/roomy", { out: 32768 }), model("b/short", { out: 20000 })], { max_output_tokens: 24000 });
+  assert.deepEqual(ranked.map((r) => r.id), ["a/roomy:free"]);
+  assert.deepEqual(rejected, [{ id: "b/short:free", reason: "output cap under 24000" }]);
 });
 
 test("leaves out an image-only model and an expired one", () => {
@@ -131,6 +137,12 @@ test("a run tries the pins in order, then the runners-up, and the router last", 
   const { ranked } = rank([model("a/pin", { score: 90 }), model("b/next", { score: 60 }), model("c/after", { score: 40 })]);
   const order = rotate(["a/pin:free", "b/next:free"], ranked);
   assert.deepEqual(order, ["a/pin:free", "b/next:free", "c/after:free", ROUTER]);
+});
+
+test("every model call tries the pins, then the recorded runners-up, then the router", () => {
+  const cfg = { models: ["a/pin:free"], model_runners_up: ["b/spare:free"] };
+  assert.deepEqual(rotation(cfg), ["a/pin:free", "b/spare:free", ROUTER]);
+  assert.deepEqual(rotation({ models: ["a/pin:free"] }), ["a/pin:free", ROUTER], "a config before the first refresh");
 });
 
 test("the router is only ever the last resort, and never a pin", () => {

@@ -9,7 +9,7 @@ import { client, installationToken, appSlug, GitHubError } from "./github.js";
 import { renderDiff, validLines, splitComments, settleVerdict, anchorByQuote } from "./diff.js";
 import { buildMessages, parseReview } from "./prompt.js";
 import { complete } from "./openrouter.js";
-import { rotate } from "./models.js";
+import { rotation } from "./models.js";
 import { redactor } from "./log.js";
 import { reply, fetchThreads, isSettled, isOpenPoint, staleRequests, approveIfSettled, heldMarker, footer, fetchChecks, stalePR } from "./reply.js";
 import { siblingsOf, checksBrief, prFacts, renderFacts } from "./facts.js";
@@ -153,7 +153,7 @@ async function main() {
 
     ({ value: review, model } = await complete({
       apiKey: requireEnv("OPENROUTER_API_KEY"),
-      models: rotate(cfg.models, cfg.model_runners_up ?? [], cfg),
+      models: rotation(cfg),
       messages: buildMessages({ pr: prView, sync: sync ? syncPrompt(sync) : "", diffText: diff.text, omitted: diff.omitted, cut: diff.cut, settled, open: open ?? [], facts }),
       accept: parseReview,
       maxTokens: cfg.max_output_tokens,

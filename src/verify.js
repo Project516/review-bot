@@ -5,7 +5,7 @@
 // nobody showed. A review that cannot be checked is never allowed to block a merge.
 import { lineTexts } from "./diff.js";
 import { definitionsOf, identifiers, readFileAt, textsOf, windowOf } from "./lookup.js";
-import { rotate } from "./models.js";
+import { rotation } from "./models.js";
 import { complete } from "./openrouter.js";
 import { buildVerifyMessages, parseVerdicts } from "./prompt.js";
 
@@ -40,7 +40,7 @@ export async function verify({ comments, files, dir, cfg, apiKey, log, run = com
   const findings = comments.map((c) => ({ ...c, excerpt: excerptOf(c, dir, patches), definitions: definitionsFor(c, dir, cfg.ignore_paths, room) }));
   const { value } = await run({
     apiKey,
-    models: rotate(cfg.models, cfg.model_runners_up ?? [], cfg),
+    models: rotation(cfg),
     messages: buildVerifyMessages({ findings }),
     accept: (text) => parseVerdicts(text, comments.length),
     maxTokens: cfg.max_output_tokens,

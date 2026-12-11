@@ -38,7 +38,8 @@ const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
 
 // CI state at the head commit, so a claim about a broken build can be checked
 // against the run.
-export function checksBrief(runs, { more = 0 } = {}) {
+export function checksBrief(checks) {
+  const { runs, more } = checks ?? {};
   if (!runs?.length) return null;
   const lines = runs.map((r) => `- ${r.name}: ${r.conclusion ?? r.status}`);
   if (more) lines.push(`- and ${more} more`);
