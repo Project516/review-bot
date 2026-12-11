@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripEmDashes } from "../src/style.js";
+import { stripEmDashes, escapeMath, cleanProse } from "../src/style.js";
 
 // hasDash reports whether any long dash survived. The bare hyphen and the minus
 // sign are not counted, since a hyphenated word is fine.
@@ -113,4 +113,40 @@ test("every realistic case ends up dash free and grammatical", () => {
     const words = (s) => s.replace(/[—–‒―−]/g, "").match(/[A-Za-z]+/g) ?? [];
     assert.deepEqual(words(out), words(c), `words changed: ${c}`);
   }
+});
+
+test("two or more bare dollar signs on one line are wrapped so GitHub skips math mode", () => {
+  assert.equal(
+    escapeMath('Use $HOME or "${dirs[@]+"${dirs[@]}"}" carefully.'),
+    'Use <span>$</span>HOME or "<span>$</span>{dirs[@]+"<span>$</span>{dirs[@]}"}" carefully.',
+  );
+  const once = escapeMath("costs $5 to $10");
+  assert.equal(once, "costs <span>$</span>5 to <span>$</span>10");
+  assert.equal(escapeMath(once), once);
+});
+
+test("a single dollar sign on a line is left alone", () => {
+  assert.equal(escapeMath("costs $5 per month"), "costs $5 per month");
+  assert.equal(escapeMath("reads $HOME\nwrites ${dir}"), "reads $HOME\nwrites ${dir}");
+});
+
+test("dollar signs in code, links and comments are untouched and do not trigger wrapping", () => {
+  assert.equal(escapeMath('`$HOME` and "${dir}"'), '`$HOME` and "${dir}"');
+  assert.equal(escapeMath('``$HOME and `$VAR` `` and $OTHER'), '``$HOME and `$VAR` `` and $OTHER');
+  const fenced = '```sh\necho "$HOME" "${dir}"\n```';
+  assert.equal(escapeMath(fenced), fenced);
+  assert.equal(escapeMath("see [docs](https://example.com/$a/$b) for $HOME"), "see [docs](https://example.com/$a/$b) for $HOME");
+  assert.equal(escapeMath("<!-- $a $b --> and $c"), "<!-- $a $b --> and $c");
+});
+
+test("backslash-escaped dollars on a multi-dollar line do not escape the span tag", () => {
+  assert.equal(escapeMath('reads \\$HOME and "\\${dir}"'), 'reads <span>$</span>HOME and "<span>$</span>{dir}"');
+  assert.equal(escapeMath('literal \\\\$HOME and \\\\${dir}'), 'literal \\\\<span>$</span>HOME and \\\\<span>$</span>{dir}');
+});
+
+test("cleanProse strips em dashes and escapes paired dollar signs together", () => {
+  assert.equal(
+    cleanProse('Check $HOME — or "${dir}" — before running `echo — $a $b`.'),
+    'Check <span>$</span>HOME, or "<span>$</span>{dir}", before running `echo — $a $b`.',
+  );
 });

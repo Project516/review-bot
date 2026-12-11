@@ -5,8 +5,14 @@
 // sentence. Those two stay grammatical wherever a dash can appear. Guessing at a
 // colon or a semicolon was tried and put colons mid-sentence, so a dash that
 // cannot be classified is left alone: a mangled review is worse than a dashed one.
+//
+// GitHub runs a LaTeX math pass over rendered HTML text nodes, so two bare
+// dollar signs on the same line (like $HOME and "${foo}") turn everything
+// between them into math, even when backslash-escaped. Wrapping each bare
+// dollar on such a line in <span>$</span> breaks the text node and renders a
+// plain dollar sign.
 
-const SPANS = [/```[\s\S]*?```/g, /`[^`\n]*`/g, /\]\([^)]*\)/g, /<!--[\s\S]*?-->/g];
+const SPANS = [/```[\s\S]*?```/g, /``(?:[^`\n]|`(?!`))+``/g, /`[^`\n]*`/g, /\]\([^)]*\)/g, /<!--[\s\S]*?-->/g, /<span>\$<\/span>/g];
 const DASHES = ["—", "–", "‒", "―", "−"];
 
 const OPEN = "([{";
@@ -20,18 +26,38 @@ const ltrim = (s) => s.replace(/^\s+/, "");
 const tally = (s, chars) => chars.split("").reduce((n, c) => n + s.split(c).length - 1, 0);
 const openDelta = (s) => tally(s, OPEN) - tally(s, CLOSE);
 
-export function stripEmDashes(text) {
-  if (typeof text !== "string" || !hasDash(text)) return text;
-
-  // Mask protected spans, rewrite, restore by index. NUL does not occur in markdown.
+// Mask protected spans, transform prose, restore by index. NUL does not occur in markdown.
+function withMaskedSpans(text, transform) {
   const saved = [];
   const masked = text.replace(new RegExp(SPANS.map((p) => p.source).join("|"), "g"), (m) => {
     saved.push(m);
     return `\0${saved.length - 1}\0`;
   });
+  return transform(masked).replace(/\0(\d+)\0/g, (_, i) => saved[Number(i)] ?? "");
+}
 
-  const fixed = DASHES.reduce((acc, dash) => rewrite(acc, dash), masked);
-  return fixed.replace(/\0(\d+)\0/g, (_, i) => saved[Number(i)] ?? "");
+export function stripEmDashes(text) {
+  if (typeof text !== "string" || !hasDash(text)) return text;
+  return withMaskedSpans(text, (masked) => DASHES.reduce((acc, dash) => rewrite(acc, dash), masked));
+}
+
+export function escapeMath(text) {
+  if (typeof text !== "string" || !text.includes("$")) return text;
+  return withMaskedSpans(text, (masked) =>
+    masked
+      .split("\n")
+      .map((line) => {
+        const at = line.indexOf("$");
+        if (at === -1 || line.indexOf("$", at + 1) === -1) return line;
+        // Strip a single escaping backslash before $ so it does not escape <span.
+        return line.replace(/(\\*)(\$)/g, (_, bs) => (bs.length % 2 === 1 ? bs.slice(0, -1) : bs) + "<span>$</span>");
+      })
+      .join("\n"),
+  );
+}
+
+export function cleanProse(text) {
+  return escapeMath(stripEmDashes(text));
 }
 
 function rewrite(text, dash) {
