@@ -158,3 +158,24 @@ test("a review is complete unless the model says otherwise", () => {
   assert.equal(parseReview('{"summary":"s","verdict":"comment","complete":"false"}').complete, false);
   assert.equal(parseReview('{"summary":"s","verdict":"comment","complete":true}').complete, true);
 });
+
+test("parseReview and parseReply escape bare dollar pairs while keeping code spans intact", () => {
+  const r = parseReview(JSON.stringify({
+    summary: "Reads $HOME and $USER.",
+    verdict: "approve",
+    comments: [{ path: "a.sh", line: 1, body: 'Quote $HOME and "${x}", or use `$HOME` and `${x}`.' }],
+  }));
+  assert.equal(r.summary, "Reads <span>$</span>HOME and <span>$</span>USER.");
+  assert.equal(r.comments[0].body, 'Quote <span>$</span>HOME and "<span>$</span>{x}", or use `$HOME` and `${x}`.');
+
+  const rep = parseReply(JSON.stringify({ reply: 'Fixed $HOME and "${x}".', resolved: true }));
+  assert.equal(rep.reply, 'Fixed <span>$</span>HOME and "<span>$</span>{x}".');
+});
+
+test("review and reply prompts tell the model to wrap code and variables in backticks", () => {
+  const [reviewSystem] = buildMessages({ pr, diffText: "d", omitted: [] });
+  assert.match(reviewSystem.content, /backticks/);
+  const thread = { comments: { nodes: [{ author: { login: "bot" }, body: "x", path: "a.js", line: 1 }] } };
+  const [replySystem] = buildReplyMessages({ pr: { number: 1, repo: "o/r" }, thread, diffText: "d", slug: "bot" });
+  assert.match(replySystem.content, /backticks/);
+});
