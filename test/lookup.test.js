@@ -62,7 +62,7 @@ test("a name is found where it is declared, with the signature in view", () => {
   assert.deepEqual(definitionsOf(tree, ["TransportError"]).length, 1, "a line that only uses the name is not its declaration");
 });
 
-// The tarball GitHub serves has one top-level folder holding the repository.
+// GitHub's tarball has one top-level folder holding the repository.
 const tarball = () => spawnSync("tar", ["-czf", "-", "-C", fileURLToPath(new URL("./fixtures", import.meta.url)), "tree"], { maxBuffer: 1e6 }).stdout;
 
 function serving(t, res) {
@@ -71,7 +71,7 @@ function serving(t, res) {
   globalThis.fetch = async () => res;
 }
 
-// The scratch directory is inside node_modules, which is ignored, so a run leaves nothing to commit and never touches the OS tmpdir.
+// Inside node_modules so a run leaves nothing to commit and stays out of the OS tmpdir.
 const scratch = fileURLToPath(new URL("../node_modules/.scratch", import.meta.url));
 const useScratch = (t) => {
   mkdirSync(scratch, { recursive: true });

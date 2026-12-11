@@ -9,9 +9,8 @@ on:
 
 permissions:
   contents: read
-  # The job reads its own run back before posting, to notice a run that something
-  # superseded. A cancelled run is not signalled, so without this the review lands
-  # anyway. Read only, and on this token, so the App is not given actions scope.
+  # The job reads its own run back before posting to notice a superseded run;
+  # a cancelled run is not signalled. Read only, so the App needs no actions scope.
   actions: read
 
 concurrency:
@@ -21,11 +20,8 @@ concurrency:
 jobs:
   review:
     runs-on: ubuntu-latest
-    # A run spends real time waiting: the rotation is a pass over the pins, the
-    # runners-up and the router plus a reserve, and a measured call on a busy free
-    # model ran past a minute. 30 leaves the calls room inside the budget the
-    # retry logic asks for, so the reserve is spent on calls rather than lost to
-    # the runner killing the job.
+    # The rotation plus reserve is many slow calls (a busy free model can take
+    # over a minute each). 30 fits the retry budget.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7

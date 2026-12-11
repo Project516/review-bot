@@ -21,9 +21,7 @@ test("without the secret nothing is reviewed", () => {
 });
 
 test("the pins are free models, and never the free router itself", () => {
-  // The router is the last resort, not a pin: it hands some requests to tiny
-  // models and safety classifiers. Keeping it out of the list is what stops a
-  // review going to a 2B model that will concede a point it should hold.
+  // The router can hand a review to a tiny model or a safety classifier.
   const { models } = loadConfig(undefined, {});
   assert.ok(models.length > 0);
   assert.ok(models.every((m) => m.endsWith(":free") && !m.startsWith("openrouter/")));

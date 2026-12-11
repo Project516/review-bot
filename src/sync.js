@@ -1,6 +1,5 @@
-// Sync mode. A PR that merges an upstream release carries thousands of lines the
-// bot cannot read and the fork did not write. What can break is the fork's own
-// patch on top of the new upstream code, so only that is reviewed.
+// Sync mode: a PR that merges an upstream release is cut down to the fork's own
+// changes on top of the upstream code.
 import { ignored } from "./diff.js";
 
 // The compare API lists at most 300 files, all on the first page. Its paging
@@ -9,10 +8,8 @@ const MAX_FILES = 300;
 
 export const isSyncBranch = (ref, prefixes = []) => typeof ref === "string" && prefixes.some((p) => p && ref.startsWith(p));
 
-// syncDiff returns { files, empty, upstream, note } for a sync PR, or null when
-// the PR should get its normal review. files are the compare entries of the files
-// the PR changes that differ from the upstream parent. It returns null on any
-// doubt, because the normal path never approves what it cannot read.
+// Returns null on any doubt, because the normal path never approves what it
+// cannot read. files are the PR's files that differ from the upstream parent.
 export async function syncDiff({ api, base, pr, prFiles, cfg, log = () => {} }) {
   if (!isSyncBranch(pr.head?.ref, cfg.sync_branch_prefixes)) return null;
   if (pr.head.repo?.full_name !== pr.base.repo.full_name) return null;
@@ -47,6 +44,5 @@ export async function syncDiff({ api, base, pr, prFiles, cfg, log = () => {} }) 
   }
 }
 
-// syncPrompt tells the model what the diff is, so it leaves upstream code alone.
 export const syncPrompt = (sync) =>
   `This pull request merges an upstream release into a fork. The diff below is only the fork's own changes on top of upstream commit ${sync.upstream.slice(0, 7)}, in the files this merge changes. The upstream code itself is not shown and is not under review: do not comment on it. Review whether the fork's changes still make sense against the code around them.`;

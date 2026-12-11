@@ -5,9 +5,8 @@ import { siblingsOf, checksBrief, prFacts, renderFacts } from "../src/facts.js";
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 
 test("a new file is shown whole in the diff, so its neighbours are listed instead", async () => {
-  // The case a diff-only review gets wrong: a PR adds a workflow, and the model
-  // cannot see the workflows already in the repo, so it reports a setting as
-  // wrong when the neighbours already use it.
+  // A diff-only review reports a setting as wrong when neighbouring files
+  // already use it.
   const api = {
     get: async (url) => {
       const p = decodeURIComponent(url.split("?")[0].replace("/repos/o/r/contents/", ""));
@@ -92,9 +91,7 @@ test("a long excerpt is truncated and named as partial rather than filling the p
 });
 
 test("the whole block is capped, so a wide pull request cannot overrun the model", () => {
-  // The failure this prevents: a pull request touching many files sent more base
-  // code than any pinned model can hold, and the request came back 400 on every
-  // one of them, so the run failed having spent the whole rotation.
+  // Over-large facts made every pinned model return 400.
   const context = new Map(Array.from({ length: 60 }, (_, i) => [`src/f${i}.js`, "x".repeat(20000)]));
   const text = renderFacts({ context, checks: "- Test: success", pr: "files changed: 60", max_chars: 15000 });
   assert.ok(text.length <= 16000, `held it to ${text.length} chars against a 15000 budget`);

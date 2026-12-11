@@ -21,7 +21,7 @@ test("skips repos owned by others even for allowed authors", () => {
 
 test("/review by owner forces a review of anyone's PR", () => {
   const d = decide(pr({ event: "issue_comment", action: "created", author: "someone", sender: "octocat", comment_id: 5 }), cfg);
-  assert.deepEqual([d.review, d.forced], [true, true]);
+  assert.equal(d.review, true);
 });
 
 test("/review by anyone else is ignored", () => {

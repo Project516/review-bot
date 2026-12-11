@@ -11,8 +11,7 @@ const cfg = { sync_branch_prefixes: ["sync/"], ignore_paths: ["*.lock"] };
 const pr = { head: { ref: "sync/lib-1.2", sha: HEAD, repo: { full_name: "me/fork" } }, base: { repo: { full_name: "me/fork" } } };
 const file = (filename, extra = {}) => ({ filename, status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1 @@\n+x", ...extra });
 
-// A fake API keyed by path, counting calls. Like GitHub, it lists the compare
-// files on the first page only.
+// Like GitHub, lists the compare files on the first page only.
 function fakeApi({ parents = [{ sha: "b".repeat(40) }, { sha: UP }], compare = [], fail = false } = {}) {
   const calls = [];
   return {

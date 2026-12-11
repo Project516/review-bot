@@ -1,10 +1,7 @@
-// Weekly refresh of the model pins. Fetches the OpenRouter catalog, ranks the
-// free models, and opens a PR that rewrites the models list in reviewbot.json.
-// It never pushes to master; the PR it opens is set to auto-merge once the
-// tests pass. Run it by hand with workflow_dispatch, or let the schedule do it.
-//
-// This job names no repo, owner or author, and the only thing it reads out of
-// the catalog is model ids, which are public.
+// Weekly refresh of the model pins: ranks the OpenRouter free models and opens
+// an auto-merging PR that rewrites the models list in reviewbot.json. It never
+// pushes to master. It names no repo, owner or author, and reads only public
+// model ids from the catalog.
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -17,13 +14,7 @@ const BRANCH = "models/weekly-pins";
 const log = (m) => console.log(`[models] ${m}`);
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
-// The pins are written back into reviewbot.json in place, so a week with no
-// change produces no diff at all. renderPins does the parse, so this only
-// decides whether there is anything to write.
 function writePins(desired, ranked) {
-  // The pins are the list of names, and the runners-up are written beside them
-  // by the weekly refresh so a review run can use them without fetching the
-  // catalog. Both come from the same file, so they cannot drift apart.
   const text = readFileSync(CONFIG_PATH, "utf8");
   const body = renderPins(text, desired);
   const extras = ranked.slice(desired.length).map((r) => r.id);
@@ -38,14 +29,11 @@ function writePins(desired, ranked) {
   return true;
 }
 
-// RUNNERS_KEY is where the weekly refresh records the models that did not make
-// the cut. Without it a review run knows only the pins, so a pin that leaves the
-// free list has nothing to fall back on but the router.
+// Records the ranked models that missed the pins, so a review run has fallbacks
+// beyond the router without fetching the catalog.
 export const RUNNERS_KEY = "model_runners_up";
 
-// withRunnersUp records the runners-up without disturbing anything else in the
-// config, and drops the key when the list is empty so a stale list cannot
-// outlive the ranking that produced it.
+// An empty list drops the key so a stale list cannot outlive its ranking.
 export function withRunnersUp(text, extras) {
   const config = JSON.parse(text);
   if (!extras.length) delete config[RUNNERS_KEY];
@@ -53,29 +41,21 @@ export function withRunnersUp(text, extras) {
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
-// dropRunnersUp clears a list left by an earlier run when this week has no
-// runners-up to record, rather than keeping names that are no longer ranked.
 export function dropRunnersUp(text) {
   if (!(RUNNERS_KEY in JSON.parse(text))) return text;
   return withRunnersUp(text, []);
 }
 
-// resetToMaster puts the tree on a fresh branch off master. Always from master,
-// so a week that reorders the pins never carries last week's commit on top of
-// it. It runs before the config is read, so the ranking and the commit are
-// planned from the same tree.
-//
-// The author is a domain address, not a noreply one: GitHub turns a
-// users.noreply.github.com address into a link to the account behind it, so the
-// weekly commit showed an author who is neither the bot nor its author.
+// Branches fresh off master so last week's commit is never carried over.
+// The author is a domain address: GitHub links a users.noreply.github.com
+// address to the account behind it.
 function resetToMaster() {
   git("config", "user.name", "review-bot");
   git("config", "user.email", "review-bot@project516.dev");
   git("checkout", "-B", BRANCH, "origin/master");
 }
 
-// The commit names no account and no repo, and the author is the bot's own
-// identity so the history does not carry anyone's name.
+// The commit names no account or repo, and the author is the bot's own identity.
 function commitAndPush({ current, desired, change }) {
   git("add", "reviewbot.json");
 
@@ -93,11 +73,8 @@ function commitAndPush({ current, desired, change }) {
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run") || process.env.DRY_RUN === "1";
-  // The working tree is the branch everything below reads and writes, so it is
-  // reset to master before the config is loaded rather than inside the commit
-  // step. Otherwise a leftover edit from a previous run would be ranked and
-  // then thrown away, and the pins would be planned from a tree the commit does
-  // not match. A dry run reads the tree as it is and leaves git alone.
+  // Reset before loading the config so the pins are planned from the tree the
+  // commit uses. A dry run leaves git alone.
   if (!dryRun) resetToMaster();
   const cfg = loadConfig();
   const current = Array.isArray(cfg.models) ? cfg.models : [];
@@ -109,10 +86,7 @@ async function main() {
   const change = compare(current, ranked, rejected, cfg);
   const desired = planPins(ranked, cfg);
   const desiredRunners = ranked.slice(pin).map((r) => r.id);
-  // The runners-up are half of what this job writes, and a review run reads
-  // them, so a week that only reshuffles them is still a change. Checking the
-  // pins alone left the job silent on a week that reorders the fallback list,
-  // which is exactly the week the runners-up exist to record.
+  // A reshuffle of the runners-up alone is still a change.
   const runnersChanged = desiredRunners.join() !== currentRunners.join();
 
   log(`free models: ${free}, rankable: ${ranked.length}, pinning ${pin}`);
@@ -145,8 +119,7 @@ async function main() {
   if (url) log(`PR: ${url}`);
 }
 
-// saveReport writes the ranking to the workflow summary either way, so a week
-// with no PR is still readable without digging through logs.
+// Writes the ranking to the workflow summary even in a week with no PR.
 function saveReport(body) {
   const step = process.env.GITHUB_STEP_SUMMARY;
   if (!step) return;
@@ -158,12 +131,7 @@ function saveReport(body) {
   }
 }
 
-// openPullRequest opens the weekly PR, or updates the one already open from a
-// previous week rather than stacking a second, so there is only ever one to look
-// at.
-//
-// The update is a PATCH of the whole body, which would wipe anything a human
-// wrote on last week's PR, so their part is carried over by carryOverNotes.
+// The PATCH replaces the whole body, so carryOverNotes keeps a human's part.
 async function openPullRequest({ body, change }) {
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? "/").split("/");
   if (!process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is needed to open the refresh PR");
@@ -172,8 +140,7 @@ async function openPullRequest({ body, change }) {
     ? `Weekly model pins: ${change.gone.length} pin(s) left the free list`
     : "Weekly model pins";
 
-  // An open refresh from last week is still open: update it rather than stack a
-  // second one, so there is only ever one PR to look at.
+  // Update last week's open PR instead of stacking a second.
   const existing = await api("GET", `/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${BRANCH}`);
   if (existing.length) {
     const previous = (await api("GET", `/repos/${owner}/${repo}/pulls/${existing[0].number}`))?.body ?? "";
@@ -208,8 +175,7 @@ async function api(method, path, body) {
       "x-github-api-version": "2022-11-28",
     },
     body: body ? JSON.stringify(body) : undefined,
-    // A stalled request would otherwise hang the job until the workflow
-    // timeout, so every call here gives up in under a minute.
+    // A stalled request would hang the job until the workflow timeout.
     signal: AbortSignal.timeout(30000),
   });
   const data = await res.json();
@@ -217,9 +183,7 @@ async function api(method, path, body) {
   return data;
 }
 
-// main runs on import only when this file is the entry point, so a test can
-// import the helpers above without the job starting, fetching a catalog and
-// writing the config as a side effect.
+// Entry point only, so tests can import the helpers without running the job.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   main().catch((e) => {
     console.error(`[models] ${e?.stack ?? e}`);

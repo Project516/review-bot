@@ -3,25 +3,22 @@ import { createSign } from "node:crypto";
 
 const API = "https://api.github.com";
 
-export function appJwt(appId, privateKey, now = Math.floor(Date.now() / 1000)) {
+function appJwt(appId, privateKey, now = Math.floor(Date.now() / 1000)) {
   const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const unsigned = `${enc({ alg: "RS256", typ: "JWT" })}.${enc({ iat: now - 60, exp: now + 540, iss: String(appId) })}`;
   const sig = createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url");
   return `${unsigned}.${sig}`;
 }
 
-// installationToken mints a token for one installation. permissions narrows
-// it to a subset of what the App holds; GitHub refuses the request when the
-// installation has not granted one of them.
+// permissions narrows the token to a subset of the App's; GitHub refuses the
+// request if the installation has not granted one of them.
 export async function installationToken(appId, privateKey, installationId, permissions) {
   const app = client(appJwt(appId, privateKey));
   const res = await app.post(`/app/installations/${installationId}/access_tokens`, permissions ? { permissions } : undefined);
   return res.token;
 }
 
-// appSlug is the App's own login, without the "[bot]" suffix REST puts on it.
-// GraphQL reports a bot author's login as the bare slug, so callers that
-// compare against both APIs need this to build "${slug}[bot]" for REST.
+// GraphQL reports a bot author as the bare slug; REST adds "[bot]".
 export async function appSlug(appId, privateKey) {
   const app = client(appJwt(appId, privateKey));
   const res = await app.get("/app");
@@ -35,7 +32,6 @@ export class GitHubError extends Error {
   }
 }
 
-// client returns a tiny REST and GraphQL helper bound to one token.
 export function client(token) {
   const headers = (body) => ({
     authorization: `Bearer ${token}`,
@@ -75,7 +71,7 @@ export function client(token) {
   };
 }
 
-export function nextLink(header) {
+function nextLink(header) {
   if (!header) return null;
   const m = header.match(/<([^>]+)>;\s*rel="next"/);
   return m ? m[1] : null;

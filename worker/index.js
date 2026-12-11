@@ -1,9 +1,7 @@
-// Webhook relay. GitHub posts every event here; the Worker checks the
-// signature, keeps only the events that can lead to a review or a reply on a
-// review thread, and forwards a small job to the review repo as a
-// repository_dispatch. The review itself runs in GitHub Actions, because a
-// free-plan Worker has 10 ms of CPU and 30 seconds of background time, and
-// free models are slower than that.
+// Webhook relay: verifies the signature, keeps only events that can lead to a
+// review or reply, and forwards a small job as a repository_dispatch. The review
+// runs in GitHub Actions because a free-plan Worker has 10 ms of CPU and 30 s of
+// background time, and free models are slower than that.
 
 const PR_ACTIONS = new Set(["opened", "reopened", "synchronize", "ready_for_review"]);
 
@@ -41,8 +39,7 @@ export default {
   },
 };
 
-// pick turns a webhook into a review job, or null when the event is not one
-// the reviewer acts on. Policy (who is allowed) lives in the reviewer, not here.
+// Policy (who is allowed) lives in the reviewer, not here.
 export function pick(event, p) {
   // A merged or closed PR gets nothing, including events that arrive late.
   if ((p.pull_request ?? p.issue)?.state !== "open") return null;
@@ -91,16 +88,15 @@ export function pick(event, p) {
   return null;
 }
 
-// allowedOwner gates on the owner half of "owner/name". owners is a comma
-// separated list, set from the REVIEWBOT_POLICY secret by the deploy workflow.
+// owners is a comma separated list, set from REVIEWBOT_POLICY by the deploy
+// workflow.
 export function allowedOwner(owners, repo) {
   const owner = String(repo ?? "").split("/")[0].toLowerCase();
   return Boolean(owner) && String(owners ?? "").split(",").some((o) => o.trim().toLowerCase() === owner);
 }
 
-// ref is the anonymous handle for a repo, the only name the public Actions log
-// of the review repo ever shows. Keyed by the webhook secret so a guessed repo
-// name cannot be confirmed against a run title.
+// The only name for a repo that reaches the public Actions log. Keyed by the
+// webhook secret so a guessed repo name cannot be confirmed against a run title.
 export async function ref(secret, repo) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
