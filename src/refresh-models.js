@@ -10,6 +10,8 @@ import { fetchCatalog, rank, planPins, compare, renderReport, renderPins, settin
 
 const CONFIG_PATH = new URL("../reviewbot.json", import.meta.url);
 const BRANCH = "models/weekly-pins";
+// The squash merge commit takes the PR title, so both share it.
+const TITLE = "chore: refresh model pins";
 
 const log = (m) => console.log(`[models] ${m}`);
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -63,7 +65,7 @@ function commitAndPush({ current, desired, change }) {
   git(
     "commit",
     "-m",
-    "Re-pick the free models from the OpenRouter catalog",
+    TITLE,
     "-m",
     `Ranked the free models by the intelligence score OpenRouter publishes and kept the top ${desired.length}.${gone ? ` Left the free list:${gone}` : ""}\n\nOpened by the weekly refresh.`,
   );
@@ -115,7 +117,7 @@ async function main() {
   writePins(desired, ranked);
   saveReport(body);
   commitAndPush({ current, desired, change });
-  const url = await openPullRequest({ body, change });
+  const url = await openPullRequest(body);
   if (url) log(`PR: ${url}`);
 }
 
@@ -132,26 +134,22 @@ function saveReport(body) {
 }
 
 // The PATCH replaces the whole body, so carryOverNotes keeps a human's part.
-async function openPullRequest({ body, change }) {
+async function openPullRequest(body) {
   const [owner, repo] = (process.env.GITHUB_REPOSITORY ?? "/").split("/");
   if (!process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is needed to open the refresh PR");
-
-  const title = change.gone.length
-    ? `Weekly model pins: ${change.gone.length} pin(s) left the free list`
-    : "Weekly model pins";
 
   // Update last week's open PR instead of stacking a second.
   const existing = await api("GET", `/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${BRANCH}`);
   if (existing.length) {
     const previous = (await api("GET", `/repos/${owner}/${repo}/pulls/${existing[0].number}`))?.body ?? "";
     const carried = carryOverNotes(previous);
-    await api("PATCH", `/repos/${owner}/${repo}/pulls/${existing[0].number}`, { title, body: withNotes(body, carried) });
-    log(`updated open PR #${existing[0].number}: ${title}${carried ? " (kept your notes)" : ""}`);
+    await api("PATCH", `/repos/${owner}/${repo}/pulls/${existing[0].number}`, { title: TITLE, body: withNotes(body, carried) });
+    log(`updated open PR #${existing[0].number}${carried ? " (kept your notes)" : ""}`);
     await armAutoMerge(existing[0].node_id);
     return existing[0].html_url;
   }
-  const pr = await api("POST", `/repos/${owner}/${repo}/pulls`, { title, body, head: BRANCH, base: "master" });
-  log(`opened PR #${pr.number}: ${title}`);
+  const pr = await api("POST", `/repos/${owner}/${repo}/pulls`, { title: TITLE, body, head: BRANCH, base: "master" });
+  log(`opened PR #${pr.number}`);
   await armAutoMerge(pr.node_id);
   return pr.html_url;
 }
