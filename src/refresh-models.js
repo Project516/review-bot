@@ -63,7 +63,7 @@ function commitAndPush({ current, desired, change }) {
   git(
     "commit",
     "-m",
-    "Re-pick the free models from the OpenRouter catalog",
+    "chore: refresh models from the OpenRouter catalog",
     "-m",
     `Ranked the free models by the intelligence score OpenRouter publishes and kept the top ${desired.length}.${gone ? ` Left the free list:${gone}` : ""}\n\nOpened by the weekly refresh.`,
   );
@@ -137,7 +137,7 @@ async function openPullRequest({ body, change }) {
   if (!process.env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is needed to open the refresh PR");
 
   const title = change.gone.length
-    ? `Weekly model pins: ${change.gone.length} pin(s) left the free list`
+    ? `chore: refresh models`
     : "Weekly model pins";
 
   // Update last week's open PR instead of stacking a second.
