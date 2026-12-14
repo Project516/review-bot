@@ -1,6 +1,5 @@
 <!--
 Use a conventional commit title in plain language, such as "fix: a sync PR no longer reviews upstream code".
-This repo is public. Name no account, repo or person; use `your-login` and `your-org`.
 -->
 
 ## Problem
