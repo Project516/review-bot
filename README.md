@@ -41,7 +41,7 @@ webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> O
 
 | key | meaning |
 | --- | --- |
-| `models` | OpenRouter ids, tried in order. The weekly `Refresh model pins` PR re-picks them |
+| `models` | OpenRouter ids, tried in order. The weekly `chore: refresh model pins` PR re-picks them |
 | `model_selection` | re-pin thresholds, `excluded_ids`, and the `fallback` router tried last |
 | `post_verdicts` | `false` posts every review as a plain comment |
 | `verify` | `false` skips the check on comments before they are posted |
