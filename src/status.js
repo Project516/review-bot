@@ -55,9 +55,15 @@ function recordedSha() {
 
 // markFailed turns a pending or missing status red. A run that already set
 // success, then crashed in follow-up work, keeps its success: the review is up.
-export async function markFailed({ api, repo, sha, set }) {
-  const combined = await api.get(`/repos/${repo}/commits/${sha}/status`);
-  const current = combined.statuses?.find((s) => s.context === CONTEXT);
+// A status that cannot be read is marked red, since a pending one never clears.
+export async function markFailed({ api, repo, sha, set, log }) {
+  let current;
+  try {
+    const combined = await api.get(`/repos/${repo}/commits/${sha}/status`);
+    current = combined.statuses?.find((s) => s.context === CONTEXT);
+  } catch (e) {
+    log(`status unreadable, marking failed anyway: ${e.message}`);
+  }
   if (current && current.state !== "pending") return false;
   await set(sha, "failure", "Review failed, see the run");
   return true;
@@ -79,8 +85,10 @@ async function main() {
   const set = statuses({ getApi: async () => api, repo: job.repo, log: r.log });
   // Nothing recorded means the run died before it marked a head, so the PR's
   // current head is the best guess.
-  const sha = recordedSha() ?? (await api.get(`/repos/${job.repo}/pulls/${job.pr}`)).head.sha;
-  if (!(await markFailed({ api, repo: job.repo, sha, set }))) r.log("status already final, leaving it");
+  const sha = recordedSha() ?? (await api.get(`/repos/${job.repo}/pulls/${job.pr}`).catch((e) => {
+    throw new Error(`no head to mark failed: ${e.message}`);
+  })).head.sha;
+  if (!(await markFailed({ api, repo: job.repo, sha, set, log: r.log }))) r.log("status already final, leaving it");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

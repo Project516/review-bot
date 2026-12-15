@@ -7,7 +7,7 @@ import { statuses, markFailed, CONTEXT } from "../src/status.js";
 import { postReview } from "../src/review.js";
 import { GitHubError } from "../src/github.js";
 
-function fakeApi({ statuses: existing = [], fail = false } = {}) {
+function fakeApi({ statuses: existing = [], fail = false, unreadable = false } = {}) {
   const posts = [];
   return {
     posts,
@@ -15,7 +15,8 @@ function fakeApi({ statuses: existing = [], fail = false } = {}) {
       if (fail) throw new GitHubError(403, "POST", path, "Resource not accessible by integration");
       posts.push({ path, body });
     },
-    async get() {
+    async get(path) {
+      if (unreadable) throw new GitHubError(502, "GET", path, "");
       return { statuses: existing };
     },
   };
@@ -64,7 +65,7 @@ test("a pending status records its head for the failure step", async () => {
 test("the failure step turns a pending or missing status red", async () => {
   for (const existing of [[{ context: CONTEXT, state: "pending" }], [{ context: "other", state: "success" }]]) {
     const calls = [];
-    const changed = await markFailed({ api: fakeApi({ statuses: existing }), repo: "o/r", sha: "abc", set: async (...a) => calls.push(a) });
+    const changed = await markFailed({ api: fakeApi({ statuses: existing }), repo: "o/r", sha: "abc", set: async (...a) => calls.push(a), log: () => {} });
     assert.equal(changed, true);
     assert.deepEqual(calls, [["abc", "failure", "Review failed, see the run"]]);
   }
@@ -73,9 +74,18 @@ test("the failure step turns a pending or missing status red", async () => {
 test("the failure step keeps a final status", async () => {
   // A run that posted its review and then crashed in follow-up work.
   const calls = [];
-  const changed = await markFailed({ api: fakeApi({ statuses: [{ context: CONTEXT, state: "success" }] }), repo: "o/r", sha: "abc", set: async (...a) => calls.push(a) });
+  const changed = await markFailed({ api: fakeApi({ statuses: [{ context: CONTEXT, state: "success" }] }), repo: "o/r", sha: "abc", set: async (...a) => calls.push(a), log: () => {} });
   assert.equal(changed, false);
   assert.equal(calls.length, 0);
+});
+
+test("a status that cannot be read is still marked failed", async () => {
+  const calls = [];
+  const lines = [];
+  const changed = await markFailed({ api: fakeApi({ unreadable: true }), repo: "o/r", sha: "abc", set: async (...a) => calls.push(a), log: (m) => lines.push(m) });
+  assert.equal(changed, true);
+  assert.equal(calls.length, 1);
+  assert.match(lines[0], /unreadable/);
 });
 
 const err = (status) => new GitHubError(status, "POST", "/reviews", "");
