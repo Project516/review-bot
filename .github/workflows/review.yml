@@ -30,10 +30,22 @@ jobs:
           node-version: 26
       # The job is read from the event file, not passed in env: Actions prints a
       # step's env in the log, and the payload names the repo and author.
+      # A step timeout fails the step, so the failure step below runs. The job
+      # timeout cancels the job instead, and then nothing would mark the PR.
       - run: node src/review.js
+        timeout-minutes: 27
         env:
           REVIEWBOT_POLICY: ${{ secrets.REVIEWBOT_POLICY }}
           APP_ID: ${{ vars.APP_ID }}
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
+      # Marks the head red. A cancelled run is left alone: it was superseded,
+      # and the newer run owns the status.
+      - if: failure()
+        run: node src/status.js
+        timeout-minutes: 2
+        env:
+          REVIEWBOT_POLICY: ${{ secrets.REVIEWBOT_POLICY }}
+          APP_ID: ${{ vars.APP_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}

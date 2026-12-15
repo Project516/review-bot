@@ -18,6 +18,10 @@ is one Actions secret, and the logs name nothing either.
   gate. It requests changes only for a defect that survived the check.
 - Answers replies on its threads, and lifts its own request for changes, or a
   comment held back by open threads, once every thread is settled.
+- Sets a `review-bot` commit status on the head it reviews: pending while it
+  runs, success once the review is posted or not needed, failure when the run
+  fails or times out. The description says which, and the link opens the run.
+  A skipped PR gets no status. `gh pr checks` shows it.
 
 ```
 webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> OpenRouter -> review
@@ -64,7 +68,7 @@ reviewer itself needs no deploy: the `Review` workflow runs the code on
 3. Open a PR and fill in the template. The bot reviews it.
 
 To run the reviewer by hand against one PR, see the `readJob` comment in
-`src/review.js`. It posts a real review. [AGENTS.md](AGENTS.md) has the design
+`src/config.js`. It posts a real review. [AGENTS.md](AGENTS.md) has the design
 rules and [docs/glossary.md](docs/glossary.md) the terms.
 
 AGPL-3.0-only, see `LICENSE`.

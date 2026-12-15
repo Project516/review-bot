@@ -1,9 +1,8 @@
 // Entry point for the Actions job. Reads the job the Worker dispatched,
 // applies reviewbot.json, and posts one review on the PR, or, for a reply
 // job, hands off to reply.js.
-import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { loadConfig, requireEnv } from "./config.js";
+import { loadConfig, requireEnv, readJob } from "./config.js";
 import { decide } from "./policy.js";
 import { client, installationToken, appSlug, GitHubError } from "./github.js";
 import { renderDiff, validLines, splitComments, settleVerdict, anchorByQuote } from "./diff.js";
@@ -16,6 +15,7 @@ import { siblingsOf, checksBrief, prFacts, renderFacts } from "./facts.js";
 import { downloadTree, headContext } from "./lookup.js";
 import { verify } from "./verify.js";
 import { syncDiff, syncPrompt } from "./sync.js";
+import { statuses, statusApi } from "./status.js";
 
 // Set once the job is parsed, so the top-level failure handler can scrub too.
 let scrub = String;
@@ -27,21 +27,12 @@ const RESOLVE_PERMISSIONS = { contents: "write", pull_requests: "write" };
 const RESOLVE_MUTATION = `mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { id } } }`;
 
 const VERDICT_EVENT = { approve: "APPROVE", comment: "COMMENT", request_changes: "REQUEST_CHANGES" };
+const VERDICT_STATUS = { approve: "Reviewed: approved", comment: "Reviewed: commented", request_changes: "Reviewed: changes requested" };
 
 // The run being read back is this job's own run in the review repo, which is
 // not the repo under review, so it is named here rather than taken from the
 // job.
 const API_RUNS = () => `/repos/${process.env.GITHUB_REPOSITORY}/actions/runs`;
-
-// readJob takes EVENT_JSON when set, for a run by hand, and otherwise the
-// repository_dispatch payload from the file Actions writes to GITHUB_EVENT_PATH.
-// By hand, with APP_ID, APP_PRIVATE_KEY and OPENROUTER_API_KEY in .env:
-//   EVENT_JSON='{"event":"pull_request","action":"opened","repo":"you/x","pr":1,"installation":123,"author":"you","sender":"you","draft":false,"ref":"local"}' \
-//   REVIEWBOT_POLICY='{"owner":"you","allowed_repo_owners":["you"],"allowed_authors":["you"]}' node --env-file=.env src/review.js
-function readJob() {
-  if (process.env.EVENT_JSON) return JSON.parse(process.env.EVENT_JSON);
-  return JSON.parse(readFileSync(requireEnv("GITHUB_EVENT_PATH"), "utf8")).client_payload;
-}
 
 async function main() {
   const job = readJob();
@@ -81,6 +72,9 @@ async function main() {
     log(`${stale}, not reviewing`);
     return;
   }
+  const setStatus = statuses({ getApi: statusApi(appId, privateKey, job.installation), repo: job.repo, log });
+  const done = (description) => setStatus(pr.head.sha, "success", description);
+  await setStatus(pr.head.sha, "pending", "Reviewing");
   const marker = `<!-- review-bot head=${pr.head.sha} -->`;
   // Asked again just before the post, and of a forced review too: a /review
   // typed during the automatic run sees the same diff. A competing run can
@@ -91,6 +85,7 @@ async function main() {
   };
   if (await alreadyReviewed()) {
     log(`already reviewed ${pr.head.sha}, skipping`);
+    await done("Already reviewed this commit");
     return;
   }
 
@@ -104,6 +99,7 @@ async function main() {
   const diff = renderDiff(files, cfg);
   if (!diff.text && !sync?.empty) {
     log("no reviewable text diff, skipping");
+    await done("No text diff to review");
     return;
   }
 
@@ -194,23 +190,27 @@ async function main() {
   }
   if (await alreadyReviewed()) {
     log(`already reviewed ${pr.head.sha} while this run worked, not posting a second`);
+    await done("Already reviewed this commit");
     return;
   }
   // The PR may have merged or moved on while the model worked.
   const stillCurrent = stalePR(await api.get(`${base}/pulls/${job.pr}`), pr.head.sha);
   if (stillCurrent) {
     log(`${stillCurrent}, not posting`);
+    await done(`Not posted: ${stillCurrent}`);
     return;
   }
 
+  const post = (payload) => postReview({ post: () => api.post(`${base}/pulls/${job.pr}/reviews`, payload), posted: alreadyReviewed, log });
   try {
-    await api.post(`${base}/pulls/${job.pr}/reviews`, { commit_id: pr.head.sha, event, body: body(stray), comments: inline });
+    await post({ commit_id: pr.head.sha, event, body: body(stray), comments: inline });
     log(`posted review: ${inline.length} inline, ${stray.length} in body`);
   } catch (e) {
     if (!(e instanceof GitHubError && e.status === 422) || inline.length === 0) throw e;
     log(`inline comments rejected (${e.message}), posting body only`);
-    await api.post(`${base}/pulls/${job.pr}/reviews`, { commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
+    await post({ commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
   }
+  await done(VERDICT_STATUS[review.verdict]);
 
   if (event === "COMMENT" && review.verdict === "comment" && !outcome.own && cfg.post_verdicts) {
     await liftStaleRequests({ api, base, job, pr, appId, privateKey, log }).catch((e) => log(`earlier requests not lifted: ${e.message}`));
@@ -221,6 +221,23 @@ async function main() {
   if (event === "COMMENT" && outcome.held && !outcome.own && cfg.post_verdicts) {
     const slug = await appSlug(appId, privateKey);
     await approveIfSettled({ api, repo: job.repo, pr: job.pr, slug, cfg, model, log }).catch((e) => log(`held review not lifted: ${e.message}`));
+  }
+}
+
+// postReview retries a review GitHub answered with a 5xx, once. A 5xx can
+// still have created the review, so it looks for the marker before posting again.
+export async function postReview({ post, posted, log, wait = 5000 }) {
+  try {
+    return await post();
+  } catch (e) {
+    if (!(e instanceof GitHubError && e.status >= 500)) throw e;
+    log(`review post got ${e.status}, retrying once`);
+    await new Promise((r) => setTimeout(r, wait));
+    if (await posted()) {
+      log("the review was created despite the error");
+      return;
+    }
+    return post();
   }
 }
 

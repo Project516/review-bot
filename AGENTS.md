@@ -34,7 +34,7 @@ Auto-merge repos wait on the bot, so a clean review approves. A review that coul
 
 1. **Changing `REVIEWBOT_POLICY` without a redeploy.** The Worker keeps the old owner list until the `Deploy worker` workflow runs again.
 2. **Deploying the Worker by hand.** `wrangler deploy` leaves `DISPATCH_REPO` and `ALLOWED_REPO_OWNERS` unset, and the Worker forwards nothing. Deploy through the workflow.
-3. **Running the reviewer by hand on a real PR.** It posts a real review. The `readJob` comment in `src/review.js` shows how to run it.
+3. **Running the reviewer by hand on a real PR.** It posts a real review. The `readJob` comment in `src/config.js` shows how to run it.
 
 ## Verifying
 
