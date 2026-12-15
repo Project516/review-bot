@@ -24,6 +24,7 @@ is one Actions secret, and the logs name nothing either.
   A skipped PR gets no status. `gh pr checks` shows it. An App made before the
   status needs Commit statuses Read and write in its settings, then each
   install accepts the new permission. Until then reviews run without it.
+- Leaves a short note with a link to the run on a thread whose reply run failed.
 
 ```
 webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> OpenRouter -> review

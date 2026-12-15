@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBot, findThread, isSettled, isOpenPoint, staleRequests, skipReason, latestBotReview, shouldApprove, approveIfSettled, heldMarker, footer, fetchChecks, stalePR } from "../src/reply.js";
+import { isBot, findThread, isSettled, isOpenPoint, staleRequests, skipReason, latestBotReview, shouldApprove, approveIfSettled, heldMarker, footer, fetchChecks, stalePR, failedReplyBody } from "../src/reply.js";
 
 const SLUG = "review-bot";
 const bot = (login) => ({ login });
@@ -14,6 +14,20 @@ test("isBot matches the app's login case-insensitively, with the bot suffix", ()
   assert.equal(isBot(`${SLUG.toUpperCase()}[BOT]`, SLUG), true);
   assert.equal(isBot("octocat", SLUG), false);
   assert.equal(isBot(undefined, SLUG), false);
+});
+
+test("a failed-reply note is not an answer", () => {
+  const note = { databaseId: 3, author: bot(SLUG), body: failedReplyBody("https://example.test/run/1") };
+  const human = { databaseId: 2, author: bot("octocat"), body: "fixed it" };
+  // A rerun of the failed job still answers the human.
+  assert.equal(skipReason({ comments: { nodes: [comment(), human, note] } }, SLUG), null);
+  // The note does not count toward the reply limit.
+  const notes = [4, 5, 6].map((id) => ({ ...note, databaseId: id }));
+  assert.equal(skipReason({ comments: { nodes: [comment(), human, ...notes] } }, SLUG), null);
+  // A settled thread stays settled under a note.
+  const settled = { databaseId: 2, author: bot(SLUG), body: "ok\n\n<!-- review-bot settled -->" };
+  assert.equal(isSettled({ comments: { nodes: [comment(), settled, note] } }, SLUG), true);
+  assert.match(note.body, /\[Run log\]\(https:\/\/example\.test\/run\/1\)/);
 });
 
 test("findThread locates the thread rooted at the given comment id", () => {

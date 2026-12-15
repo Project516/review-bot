@@ -43,8 +43,9 @@ jobs:
           APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-      # Marks the head red. A cancelled run is left alone: it was superseded,
-      # and the newer run owns the status.
+      # Marks the head red, or for a reply job leaves a note on the thread. A
+      # cancelled run is left alone: it was superseded, and the newer run owns
+      # the status.
       - if: failure()
         run: node src/status.js
         timeout-minutes: 2
