@@ -1,6 +1,7 @@
 // The review-bot commit status on the head a review runs on: pending while it
 // runs, success once the review is posted or not needed, failure when the run
-// dies. Run as a script, this is the review workflow's failure step.
+// dies. Run as a script, this is the review workflow's failure step, which for
+// a reply job leaves a note in the thread instead.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +9,7 @@ import { loadConfig, requireEnv, readJob } from "./config.js";
 import { decide } from "./policy.js";
 import { client, installationToken } from "./github.js";
 import { redactor } from "./log.js";
+import { failedReplyBody } from "./reply.js";
 
 export const CONTEXT = "review-bot";
 // pull_requests lets the failure step find the head when none was recorded.
@@ -84,7 +86,15 @@ async function main() {
   const r = redactor(job);
   scrub = r.scrub;
   const decision = decide(job, loadConfig());
-  if (!decision.review || decision.reply) return;
+  if (!decision.review) return;
+  if (decision.reply) {
+    // Reply jobs on different threads share a head, so one status would let
+    // a later success hide a failure. The note goes on the thread itself.
+    const api = client(await installationToken(requireEnv("APP_ID"), requireEnv("APP_PRIVATE_KEY"), job.installation, { pull_requests: "write" }));
+    await api.post(`/repos/${job.repo}/pulls/${job.pr}/comments/${job.thread}/replies`, { body: failedReplyBody(runUrl()) });
+    r.log("reply run failed, note left on the thread");
+    return;
+  }
 
   const api = await statusApi(requireEnv("APP_ID"), requireEnv("APP_PRIVATE_KEY"), job.installation)();
   const set = statuses({ getApi: async () => api, repo: job.repo, log: r.log });

@@ -11,6 +11,15 @@ import { renderDiff } from "./diff.js";
 const SETTLED_MARKER = "<!-- review-bot settled -->";
 const HEAD_MARKER = "<!-- review-bot head=";
 const HELD_MARKER = /<!-- review-bot held=([\d,]+)( own)? -->\s*$/;
+const FAILED_MARKER = "<!-- review-bot reply-failed -->";
+
+// failedReplyBody is the note the workflow's failure step leaves in a thread
+// whose reply run died. It is not an answer: the thread reads as if it were not
+// there, so the next reply, or a rerun, is answered.
+export const failedReplyBody = (runUrl) => `review-bot could not answer this reply: the run failed.${runUrl ? ` [Run log](${runUrl})` : ""}\n\n${FAILED_MARKER}`;
+
+// comments drops failure notes, so the thread is read as people and answers.
+const comments = (thread) => thread.comments.nodes.filter((c, i) => i === 0 || !c.body?.includes(FAILED_MARKER));
 
 // heldMarker names the root comments of the threads that kept a review from
 // approving, and with `own` the threads the review itself started count too.
@@ -78,13 +87,12 @@ export function findThread(threads, rootId) {
 }
 
 function latestComment(thread) {
-  const nodes = thread.comments.nodes;
-  return nodes[nodes.length - 1];
+  return comments(thread).at(-1);
 }
 
 // Counts the bot's replies, excluding the root comment.
 function botReplyCount(thread, slug) {
-  return thread.comments.nodes.slice(1).filter((c) => isGraphQLBot(c.author?.login, slug)).length;
+  return comments(thread).slice(1).filter((c) => isGraphQLBot(c.author?.login, slug)).length;
 }
 
 // isSettled is true once the bot's latest comment in the thread carries the
@@ -224,7 +232,7 @@ export async function reply({ api, job, cfg, log, slug, resolveThread, apiKey })
   const { value, model } = await complete({
     apiKey,
     models: rotation(cfg),
-    messages: buildReplyMessages({ pr: { number: job.pr, repo: job.repo }, thread, diffText: diff.text, omitted: diff.omitted, cut: diff.cut, checks, slug }),
+    messages: buildReplyMessages({ pr: { number: job.pr, repo: job.repo }, thread: { ...thread, comments: { ...thread.comments, nodes: comments(thread) } }, diffText: diff.text, omitted: diff.omitted, cut: diff.cut, checks, slug }),
     accept: parseReply,
     maxTokens: cfg.max_output_tokens,
     log,
