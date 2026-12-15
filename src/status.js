@@ -29,9 +29,14 @@ export function statuses({ getApi, repo, log }) {
   let api;
   return async (sha, state, description) => {
     try {
-      api ??= getApi();
-      await (await api).post(`/repos/${repo}/statuses/${sha}`, { state, context: CONTEXT, description: description.slice(0, 140), target_url: runUrl() });
+      // A failed token request is dropped, so the next call asks again.
+      api ??= getApi().catch((e) => {
+        api = null;
+        throw e;
+      });
+      // Recorded first: a run whose pending post failed still names its head.
       if (state === "pending") recordSha(sha);
+      await (await api).post(`/repos/${repo}/statuses/${sha}`, { state, context: CONTEXT, description: description.slice(0, 140), target_url: runUrl() });
       log(`status ${state}: ${description}`);
     } catch (e) {
       log(`status ${state} not set: ${e.message}`);

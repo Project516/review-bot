@@ -21,11 +21,14 @@ jobs:
   review:
     runs-on: ubuntu-latest
     # The rotation plus reserve is many slow calls (a busy free model can take
-    # over a minute each). 30 fits the retry budget.
-    timeout-minutes: 30
+    # over a minute each). 27 for the review fits the retry budget. The job
+    # timeout must cover every step timeout, or the job is cancelled first.
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 1
       - uses: actions/setup-node@v7
+        timeout-minutes: 1
         with:
           node-version: 26
       # The job is read from the event file, not passed in env: Actions prints a

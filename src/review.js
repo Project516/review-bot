@@ -201,14 +201,22 @@ async function main() {
     return;
   }
 
-  const post = (payload) => postReview({ post: () => api.post(`${base}/pulls/${job.pr}/reviews`, payload), posted: alreadyReviewed, log });
+  const CANCELLED = "run was cancelled";
+  const movedOn = async () => stalePR(await api.get(`${base}/pulls/${job.pr}`), pr.head.sha) ?? ((await superseded()) ? CANCELLED : null);
+  const post = (payload) => postReview({ post: () => api.post(`${base}/pulls/${job.pr}/reviews`, payload), posted: alreadyReviewed, stale: movedOn, log });
+  let dropped;
   try {
-    await post({ commit_id: pr.head.sha, event, body: body(stray), comments: inline });
-    log(`posted review: ${inline.length} inline, ${stray.length} in body`);
+    dropped = await post({ commit_id: pr.head.sha, event, body: body(stray), comments: inline });
+    if (!dropped) log(`posted review: ${inline.length} inline, ${stray.length} in body`);
   } catch (e) {
     if (!(e instanceof GitHubError && e.status === 422) || inline.length === 0) throw e;
     log(`inline comments rejected (${e.message}), posting body only`);
-    await post({ commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
+    dropped = await post({ commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
+  }
+  if (dropped) {
+    // A cancelled run leaves the status to the newer run on the same head.
+    if (dropped !== CANCELLED) await done(`Not posted: ${dropped}`);
+    return;
   }
   await done(VERDICT_STATUS[review.verdict]);
 
@@ -224,20 +232,29 @@ async function main() {
   }
 }
 
-// postReview retries a review GitHub answered with a 5xx, once. A 5xx can
-// still have created the review, so it looks for the marker before posting again.
-export async function postReview({ post, posted, log, wait = 5000 }) {
+// postReview retries a review GitHub answered with a 5xx, once, and returns
+// why it gave up instead, or null once the review is up. A 5xx can still have
+// created the review, and the head can move during the wait, so both are
+// checked before the second post.
+export async function postReview({ post, posted, stale, log, wait = 5000 }) {
   try {
-    return await post();
+    await post();
+    return null;
   } catch (e) {
     if (!(e instanceof GitHubError && e.status >= 500)) throw e;
     log(`review post got ${e.status}, retrying once`);
     await new Promise((r) => setTimeout(r, wait));
     if (await posted()) {
       log("the review was created despite the error");
-      return;
+      return null;
     }
-    return post();
+    const reason = await stale();
+    if (reason) {
+      log(`${reason}, not retrying`);
+      return reason;
+    }
+    await post();
+    return null;
   }
 }
 

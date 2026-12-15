@@ -45,6 +45,35 @@ test("a status that cannot be set never stops the review", async () => {
   assert.match(lines[1], /not set: permission not granted/);
 });
 
+test("a failed token request is asked again on the next status", async () => {
+  const api = fakeApi();
+  let tokens = 0;
+  const getApi = async () => {
+    if (tokens++ === 0) throw new Error("token service down");
+    return api;
+  };
+  const set = statuses({ getApi, repo: "o/r", log: () => {} });
+  await set("abc", "pending", "Reviewing");
+  await set("abc", "success", "done");
+  assert.equal(tokens, 2);
+  assert.equal(api.posts.length, 1);
+});
+
+test("a pending status records its head even when the post fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  const before = process.env.RUNNER_TEMP;
+  process.env.RUNNER_TEMP = dir;
+  try {
+    const set = statuses({ getApi: async () => fakeApi({ fail: true }), repo: "o/r", log: () => {} });
+    await set("abc", "pending", "Reviewing");
+    assert.equal(readFileSync(join(dir, "review-bot-sha"), "utf8"), "abc");
+  } finally {
+    if (before === undefined) delete process.env.RUNNER_TEMP;
+    else process.env.RUNNER_TEMP = before;
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test("a pending status records its head for the failure step", async () => {
   const dir = mkdtempSync(join(tmpdir(), "status-"));
   const before = process.env.RUNNER_TEMP;
@@ -96,7 +125,7 @@ test("a 5xx on the review post is retried once", async () => {
     if (tries++ === 0) throw err(500);
     return "posted";
   };
-  assert.equal(await postReview({ post, posted: async () => false, log: () => {}, wait: 0 }), "posted");
+  assert.equal(await postReview({ post, posted: async () => false, stale: async () => null, log: () => {}, wait: 0 }), null);
   assert.equal(tries, 2);
 });
 
@@ -106,7 +135,17 @@ test("a 5xx that still created the review is not posted twice", async () => {
     tries++;
     throw err(502);
   };
-  await postReview({ post, posted: async () => true, log: () => {}, wait: 0 });
+  assert.equal(await postReview({ post, posted: async () => true, stale: async () => null, log: () => {}, wait: 0 }), null);
+  assert.equal(tries, 1);
+});
+
+test("a 5xx is not retried once the head has moved", async () => {
+  let tries = 0;
+  const post = async () => {
+    tries++;
+    throw err(503);
+  };
+  assert.equal(await postReview({ post, posted: async () => false, stale: async () => "head moved to abc1234", log: () => {}, wait: 0 }), "head moved to abc1234");
   assert.equal(tries, 1);
 });
 
@@ -116,17 +155,18 @@ test("other errors on the review post are not retried", async () => {
     tries++;
     throw err(422);
   };
-  await assert.rejects(postReview({ post, posted: async () => false, log: () => {}, wait: 0 }), (e) => e.status === 422);
+  await assert.rejects(postReview({ post, posted: async () => false, stale: async () => null, log: () => {}, wait: 0 }), (e) => e.status === 422);
   assert.equal(tries, 1);
 });
 
-test("a timed out review step still reaches the failure step", () => {
+test("a timed out step still reaches the failure step", () => {
   // A job timeout cancels the job and skips failure() steps; a step timeout
-  // fails the step, so the review step must time out first.
+  // fails the step. Every step has its own, and together they fit the job's.
   const wf = readFileSync(new URL("../.github/workflows/review.yml", import.meta.url), "utf8");
   const job = Number(wf.match(/^    timeout-minutes: (\d+)$/m)[1]);
-  const step = wf.match(/- run: node src\/review\.js\n\s+timeout-minutes: (\d+)/);
-  assert.ok(step, "the review step has its own timeout");
-  assert.ok(Number(step[1]) < job);
+  const steps = wf.split(/\n      - /).slice(1);
+  const limits = steps.map((s) => Number(s.match(/^\s*timeout-minutes: (\d+)$/m)?.[1]));
+  assert.ok(limits.every((n) => n > 0), "every step has a timeout");
+  assert.ok(limits.reduce((a, b) => a + b, 0) <= job);
   assert.match(wf, /- if: failure\(\)\n\s+run: node src\/status\.js/);
 });

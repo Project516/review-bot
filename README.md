@@ -21,7 +21,9 @@ is one Actions secret, and the logs name nothing either.
 - Sets a `review-bot` commit status on the head it reviews: pending while it
   runs, success once the review is posted or not needed, failure when the run
   fails or times out. The description says which, and the link opens the run.
-  A skipped PR gets no status. `gh pr checks` shows it.
+  A skipped PR gets no status. `gh pr checks` shows it. An App made before the
+  status needs Commit statuses Read and write in its settings, then each
+  install accepts the new permission. Until then reviews run without it.
 
 ```
 webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> OpenRouter -> review
