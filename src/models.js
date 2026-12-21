@@ -6,9 +6,13 @@ const CATALOG_URL = "https://openrouter.ai/api/v1/models";
 // enough to concede a point it should hold.
 export const ROUTER = "openrouter/free";
 
+// The weekly refresh records the ranked models that missed the pins here.
+export const RUNNERS_KEY = "model_runners_up";
+const NO_SCORE = "no published intelligence score";
+
 // A pin must be free, take and return text, have a published intelligence score,
-// and fit a whole PR diff. Unscored models are left out: the unbenchmarked tail
-// holds the content-safety classifiers and the 2B models.
+// and fit a whole PR diff. Unscored newcomers are left out: the unbenchmarked
+// tail holds the content-safety classifiers and the 2B models.
 // fallback ends the rotation. It is never a pin.
 const DEFAULTS = {
   pin: 5,
@@ -59,7 +63,11 @@ export function rank(models, cfg = {}, now = Date.now()) {
   const { min_context, min_completion_tokens, excluded_ids } = settings(cfg);
   // Every review asks for max_output_tokens, so a smaller cap cannot answer it.
   const minOutput = Math.max(min_completion_tokens, num(cfg.max_output_tokens) ?? 0);
-  const ranked = [];
+  // OpenRouter has dropped the score for most free models at once, so a model
+  // already in the rotation is not evicted for losing it.
+  const previous = [...new Set([cfg.models, cfg[RUNNERS_KEY]].flatMap((v) => (Array.isArray(v) ? v : [])))];
+  const scored = [];
+  const held = [];
   const rejected = [];
   let free = 0;
 
@@ -75,6 +83,7 @@ export function rank(models, cfg = {}, now = Date.now()) {
     free++;
     const id = text(m.id);
     const score = intelligence(m);
+    const unscored = score == null && !previous.includes(id);
     const reason =
       // Some models answer every non-agentic request with 403, gated to a
       // harness the error body names. The catalog does not mark them, so a
@@ -82,26 +91,32 @@ export function rank(models, cfg = {}, now = Date.now()) {
       excluded_ids.includes(id) ? "excluded" :
       expired(m, now) ? "expired" :
       !speaksText(m) ? "not a text model" :
-      score == null ? "no published intelligence score" :
       (num(m.context_length) ?? 0) < min_context ? `context under ${min_context}` :
       outputCap(m) < minOutput ? `output cap under ${minOutput}` :
+      unscored ? NO_SCORE :
       null;
     if (reason) {
       rejected.push({ id, reason });
       continue;
     }
-    ranked.push({
+    (score == null ? held : scored).push({
       id,
       intelligence: score,
       engineering: engineering(m),
       context: num(m.context_length),
+      ...(score == null && { held: true }),
     });
   }
 
   // Intelligence, then engineering, then context, then id for a stable order.
-  ranked.sort(
+  scored.sort(
     (a, b) => b.intelligence - a.intelligence || (b.engineering ?? -1) - (a.engineering ?? -1) || b.context - a.context || a.id.localeCompare(b.id),
   );
+  // A held model has no score to sort by, so the rotation keeps its order and
+  // newcomers go after it.
+  const byId = new Map([...scored, ...held].map((r) => [r.id, r]));
+  const kept = previous.map((id) => byId.get(id)).filter(Boolean);
+  const ranked = held.length ? [...kept, ...scored.filter((r) => !previous.includes(r.id))] : scored;
   return { ranked, rejected: rejected.sort((a, b) => a.id.localeCompare(b.id)), free };
 }
 
@@ -144,7 +159,7 @@ export function rotate(current = [], ranked = [], cfg = {}) {
 }
 
 // The rotation every model call uses: the pins, then the recorded runners-up.
-export const rotation = (cfg) => rotate(cfg.models, cfg.model_runners_up ?? [], cfg);
+export const rotation = (cfg) => rotate(cfg.models, cfg[RUNNERS_KEY] ?? [], cfg);
 
 // A pin that left the free list is reported apart from one that ranked lower.
 // A pin still free but failing a threshold is outranked, not gone: filing it
@@ -175,7 +190,7 @@ export function compare(current = [], ranked = [], rejected = [], cfg = {}) {
 // The bot never writes under this heading.
 export const NOTES_HEADING = "## Your notes on last week";
 
-const BOT_SECTIONS = ["## What this is", "## Before you merge", "## This week", "## Pinned", "## Next in line", "## No longer free", "## Left out", "## Was pinned"];
+const BOT_SECTIONS = ["## What this is", "## Before you merge", "## This week", "## Pinned", "## Next in line", "## No longer free", "## Left out", "## Was pinned", "## Kept without a score"];
 
 // Returns the human-written part of the previous PR body, or null. The weekly
 // job replaces the whole body, so this keeps a person's notes.
@@ -210,6 +225,11 @@ export function renderReport({ ranked, rejected, change, cfg = {}, free, generat
   if (rest.length) {
     lines.push("## Next in line");
     lines.push(list(rest));
+  }
+  const held = ranked.filter((r) => r.held);
+  if (held.length) {
+    lines.push("## Kept without a score");
+    lines.push(`OpenRouter publishes no intelligence score for these, but they were already in the rotation and still qualify otherwise. They keep their places, so the order stays as it was until their scores return. Reorder the list by hand to change it.\n\n${list(held)}`);
   }
   if (change.gone.length) {
     lines.push("## No longer free");

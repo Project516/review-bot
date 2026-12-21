@@ -32,6 +32,39 @@ test("leaves out a model with no published intelligence score, and says why", ()
   assert.deepEqual(rejected, [{ id: "a/unbenchmarked:free", reason: "no published intelligence score" }]);
 });
 
+test("a model already in the rotation keeps its place when its score goes missing", () => {
+  // OpenRouter once dropped the score for most free models in one week.
+  const cfg = { models: ["a/pin:free", "b/pin:free", "c/pin:free"], model_runners_up: ["d/spare:free"] };
+  const { ranked, rejected } = rank(
+    [
+      model("a/pin", { score: null }),
+      model("b/pin", { score: 10 }),
+      model("c/pin", { score: null, ctx: 1024 }),
+      model("d/spare", { score: null }),
+      model("e/new", { score: 90 }),
+      model("f/new-unscored", { score: null }),
+    ],
+    cfg,
+  );
+  assert.deepEqual(ranked.map((r) => r.id), ["a/pin:free", "b/pin:free", "d/spare:free", "e/new:free"], "last week's order stands, newcomers go after it");
+  assert.deepEqual(ranked.filter((r) => r.held).map((r) => r.id), ["a/pin:free", "d/spare:free"]);
+  assert.deepEqual(rejected, [
+    { id: "c/pin:free", reason: "context under 65536" },
+    { id: "f/new-unscored:free", reason: "no published intelligence score" },
+  ], "only the missing score is forgiven, and only for a model already in the rotation");
+  const change = compare(cfg.models, ranked, rejected, { ...cfg, model_selection: { pin: 2 } });
+  assert.equal(change.changed, true, "c/pin failed a real threshold");
+  assert.deepEqual(planPins(ranked, { model_selection: { pin: 2 } }), ["a/pin:free", "b/pin:free"]);
+  const body = renderReport({ ranked, rejected, change, cfg: { model_selection: { pin: 2 } }, free: 6 });
+  assert.match(body, /## Kept without a score[\s\S]*- `a\/pin:free`\n- `d\/spare:free`/, body);
+});
+
+test("a week where every pin lost its score changes nothing", () => {
+  const cfg = { models: ["a/pin:free", "b/pin:free"] };
+  const { ranked, rejected } = rank([model("a/pin", { score: null }), model("b/pin", { score: null })], cfg);
+  assert.equal(compare(cfg.models, ranked, rejected, cfg).changed, false);
+});
+
 test("leaves out a model too small for a PR diff or a review", () => {
   const { ranked, rejected } = rank([
     model("a/tiny-context", { score: 90, ctx: 8192 }),
