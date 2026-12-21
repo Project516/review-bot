@@ -1,6 +1,10 @@
 {
   "models": [
-    "nvidia/nemotron-3.5-super-vl:free"
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "google/gemma-4-31b-it:free"
   ],
   "model_selection": {
     "excluded_ids": [
@@ -28,5 +32,8 @@
   "sync_branch_prefixes": [
     "sync/",
     "auto-update/"
+  ],
+  "model_runners_up": [
+    "google/gemma-4-26b-a4b-it:free"
   ]
 }

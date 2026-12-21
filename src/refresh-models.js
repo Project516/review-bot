@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
-import { fetchCatalog, rank, planPins, compare, renderReport, renderPins, settings, carryOverNotes, withNotes } from "./models.js";
+import { fetchCatalog, rank, RUNNERS_KEY, planPins, compare, renderReport, renderPins, settings, carryOverNotes, withNotes } from "./models.js";
 
 const CONFIG_PATH = new URL("../reviewbot.json", import.meta.url);
 const BRANCH = "models/weekly-pins";
@@ -31,9 +31,9 @@ function writePins(desired, ranked) {
   return true;
 }
 
-// Records the ranked models that missed the pins, so a review run has fallbacks
-// beyond the router without fetching the catalog.
-export const RUNNERS_KEY = "model_runners_up";
+// The ranked models that miss the pins are recorded in the config, so a review
+// run has fallbacks beyond the router without fetching the catalog.
+export { RUNNERS_KEY };
 
 // An empty list drops the key so a stale list cannot outlive its ranking.
 export function withRunnersUp(text, extras) {
@@ -92,7 +92,7 @@ async function main() {
   const runnersChanged = desiredRunners.join() !== currentRunners.join();
 
   log(`free models: ${free}, rankable: ${ranked.length}, pinning ${pin}`);
-  for (const r of ranked) log(`  ${String(r.intelligence).padStart(5)}  ${r.id}  ctx ${r.context}`);
+  for (const r of ranked) log(`  ${String(r.held ? "held" : r.intelligence).padStart(5)}  ${r.id}  ctx ${r.context}`);
   for (const g of change.gone) log(`  GONE: ${g.id} (${g.reason})`);
   for (const o of change.outranked) log(`  out of the pins this week: ${o.id} (${o.reason})`);
 
