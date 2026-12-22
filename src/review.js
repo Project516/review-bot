@@ -146,7 +146,7 @@ async function main() {
       const context = tree ? headContext(tree, files, cfg) : null;
       const siblings = await siblingsOf(api, job.repo, pr.base.ref, files, cfg);
       const checks = checksBrief(await fetchChecks(api, job.repo, pr.head.sha, log));
-      const { declarations, uses } = tree ? related(tree, files, cfg) : {};
+      const { declarations, uses } = tree ? related(tree, files, diff, cfg) : {};
       facts = renderFacts({ context, siblings, declarations, uses, checks, pr: prFacts({ files, baseRef: pr.base.ref }), max_chars: cfg.max_facts_chars });
       const shown = [...(context?.values() ?? [])].filter(Boolean).length;
       log(`facts: ${shown} files with surrounding code, ${declarations?.length ?? 0} declarations, ${uses?.length ?? 0} callers, ${siblings.size} folders listed, checks ${checks ? "read" : "unavailable"}`);
@@ -241,10 +241,12 @@ async function main() {
 
 // related looks up what the diff relies on but does not show: declarations of
 // the names its added lines use, and callers of the functions it changes.
-function related(dir, files, { ignore_paths = [] }) {
+function related(dir, files, { cut, omitted }, { ignore_paths = [] }) {
   const read = files.filter((f) => f.patch && !ignored(f.filename, ignore_paths));
   const { used, changed } = namesIn(read.map((f) => f.patch));
-  const shown = new Map(read.map((f) => [f.filename, validLines(f.patch)]));
+  // A file the diff budget cut is not one the model has read.
+  const unread = new Set([...cut, ...omitted.map((o) => o.path)]);
+  const shown = new Map(read.filter((f) => !unread.has(f.filename)).map((f) => [f.filename, validLines(f.patch)]));
   return { declarations: definitionsOf(dir, used, { ignore_paths, shown }), uses: usesOf(dir, changed, { ignore_paths, shown }) };
 }
 

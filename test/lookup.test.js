@@ -16,6 +16,7 @@ test("a file is read from the tree, and a path outside it is refused", () => {
 
 test("windowOf numbers the lines, marks gaps, and leaves out the lines to skip", () => {
   const texts = textsOf("a\nb\nc\nd\ne\nf\ng\nh");
+  assert.equal(windowOf(texts, [1e20], 1), "", "a line no file can have ends the search");
   assert.equal(windowOf(texts, [2], 1), "     1  a\n     2  b\n     3  c");
   assert.equal(windowOf(texts, [1, 8], 1), "     1  a\n     2  b\n   ...\n     7  g\n     8  h");
   assert.equal(windowOf(texts, [2], 1, 1, new Set([2])), "     1  a\n   ...\n     3  c");
@@ -78,9 +79,9 @@ test("a patch gives the names it uses and the functions it changes", () => {
 
 test("a file the author names is read, around the line when there is one", () => {
   const files = filesNamedIn(tree, "See pkg/exceptions.py and `app/Main.java:3`, not ../../../package.json or missing.js");
-  assert.deepEqual([...files.keys()], ["pkg/exceptions.py", "app/Main.java"]);
+  assert.deepEqual([...files.keys()], ["pkg/exceptions.py", "app/Main.java:3"]);
   assert.match(files.get("pkg/exceptions.py"), /MAX_REDIRECTS/);
-  assert.match(filesNamedIn(tree, "app/Main.java:99999999999999999999").get("app/Main.java"), /class Main/, "a line past the end shows the file");
+  assert.match(filesNamedIn(tree, "app/Main.java:99999999999999999999").get("app/Main.java:99999999999999999999"), /class Main/, "a line past the end shows the file");
 });
 
 // GitHub's tarball has one top-level folder holding the repository.
@@ -115,6 +116,12 @@ test("a repository over the size limit, or a refused download, is an error and l
   serving(t, new Response("no", { status: 404 }));
   await assert.rejects(downloadTree("token", "o/r", "abc"), /tarball 404/);
   assert.equal(readdirSync(scratch).length, before, "the half-extracted tree is removed");
+});
+
+test("a long run of path characters is scanned once", () => {
+  const start = performance.now();
+  assert.equal(filesNamedIn(tree, "a".repeat(65000)).size, 0);
+  assert.ok(performance.now() - start < 2000);
 });
 
 test("a search that could not start is an error, not an empty result", () => {

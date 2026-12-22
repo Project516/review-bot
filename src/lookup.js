@@ -57,7 +57,8 @@ export const textsOf = (text) => new Map(text.split("\n").map((t, i) => [i + 1, 
 // texts maps line number to text. A marker stands for any gap.
 export function windowOf(texts, centers, before = 12, after = before, skip = new Set()) {
   const keep = new Set();
-  for (const c of centers) for (let n = c - before; n <= c + after; n++) if (texts.has(n) && !skip.has(n)) keep.add(n);
+  // Past the safe range n++ stops counting, and a model can name any line.
+  for (const c of centers.filter(Number.isSafeInteger)) for (let n = c - before; n <= c + after; n++) if (texts.has(n) && !skip.has(n)) keep.add(n);
   const out = [];
   let prev = 0;
   for (const n of [...keep].sort((a, b) => a - b)) {
@@ -237,14 +238,15 @@ export function namesIn(patches, max = 80) {
 // line, so their evidence can be read instead of doubted.
 export function filesNamedIn(dir, text, { max = 4, around = 60, max_chars = 8000 } = {}) {
   const out = new Map();
-  for (const [, path, line] of text.matchAll(/([A-Za-z0-9_@.\/-]+\.[A-Za-z0-9]+)(?::(\d+))?/g)) {
+  for (const [, path, line] of text.matchAll(/(?<![A-Za-z0-9_@.\/-])([A-Za-z0-9_@.\/-]+\.[A-Za-z0-9]+)(?::(\d+))?/g)) {
     if (out.size >= max) break;
-    if (out.has(path)) continue;
+    const key = line ? `${path}:${line}` : path;
+    if (out.has(key)) continue;
     const content = readFileAt(dir, path);
     if (content == null) continue;
     const texts = textsOf(content);
     const code = Number(line) <= texts.size ? windowOf(texts, [Number(line)], around) : windowOf(texts, [1], 0, texts.size);
-    out.set(path, code.length > max_chars ? `${code.slice(0, max_chars)}\n... (truncated)` : code);
+    out.set(key, code.length > max_chars ? `${code.slice(0, max_chars)}\n... (truncated)` : code);
   }
   return out;
 }

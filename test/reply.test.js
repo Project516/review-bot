@@ -235,8 +235,10 @@ test("an answer reads the code the thread is about, not only the diff", () => {
   const code = codeFor(tree, { comments: { nodes } });
   assert.match(code, /### app\/Main\.java\n/);
   assert.match(code, /### pkg\/exceptions\.py\n/, "the file the author points at");
+  const elsewhere = [nodes[0], comment({ author: bot("octocat"), body: "The guard is at app/Main.java:3" })];
+  assert.match(codeFor(tree, { comments: { nodes: elsewhere } }), /### app\/Main\.java:3\n/, "another line of the same file");
   assert.match(code, /### readChunk, declared in app\/Reader\.java/);
   const tight = codeFor(tree, { comments: { nodes } }, { max_chars: 120 });
-  assert.match(tight, /^### app\/Main\.java\n/, "the code at the comment is cut, not dropped");
+  assert.equal(tight, "### app/Main.java\n     5      return Reader.readChunk(in);", "the window narrows to the line itself");
   assert.ok(tight.length <= 120);
 });
