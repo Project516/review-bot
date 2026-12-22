@@ -225,7 +225,8 @@ export function codeFor(dir, thread, { ignore_paths = [], max_chars = 40000 } = 
   const blocks = [];
   const line = root.line ?? root.originalLine;
   const text = readFileAt(dir, root.path);
-  if (text != null && line) blocks.push(`### ${root.path}\n${windowOf(textsOf(text), [line], 60)}`);
+  // Cut to half the room rather than dropped: it is the code in question.
+  if (text != null && line) blocks.push(`### ${root.path}\n${windowOf(textsOf(text), [line], 60)}`.slice(0, max_chars / 2));
   for (const [path, code] of filesNamedIn(dir, said)) if (path !== root.path) blocks.push(`### ${path}\n${code}`);
   blocks.push(...definitionsOf(dir, names, { ignore_paths, lines: 25 }), ...usesOf(dir, names, { ignore_paths }));
   let room = max_chars;
