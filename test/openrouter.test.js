@@ -310,3 +310,15 @@ test("a response cut off in transit spends an attempt, not the run", async (t) =
   const { value } = await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: () => {} });
   assert.equal(value, "ok");
 });
+
+test("a provider that refuses the reasoning cap is asked again without it", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  const raw = JSON.stringify({ message: "Validation: Unsupported parameter(s): `reasoning_budget`", code: 400 });
+  const refused = new Response(JSON.stringify({ error: { message: "Provider returned error", code: 400, metadata: { raw } } }), { status: 400 });
+  const calls = stub([refused, reply("ok")]);
+  const { value } = await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: () => {} });
+  assert.equal(value, "ok");
+  assert.deepEqual(calls.map((c) => c.model), ["a", "a"], "the model itself is fine");
+  assert.equal(calls[1].reasoning, undefined);
+});
