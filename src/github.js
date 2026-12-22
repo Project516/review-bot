@@ -32,7 +32,11 @@ export class GitHubError extends Error {
   }
 }
 
-export function client(token) {
+// Waits before each repeat of a read that GitHub answered with a 5xx. Only reads
+// are repeated here: a write may have gone through despite the error.
+const READ_RETRIES = [2000, 8000];
+
+export function client(token, { waits = READ_RETRIES } = {}) {
   const headers = (body) => ({
     authorization: `Bearer ${token}`,
     accept: "application/vnd.github+json",
@@ -46,15 +50,26 @@ export function client(token) {
     if (!res.ok) throw new GitHubError(res.status, method, path, await res.text());
     return { data: res.status === 204 ? null : await res.json(), next: nextLink(res.headers.get("link")) };
   }
+  async function read(path) {
+    for (const wait of waits) {
+      try {
+        return await call("GET", path);
+      } catch (e) {
+        if (!(e instanceof GitHubError && e.status >= 500)) throw e;
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+    return call("GET", path);
+  }
   return {
-    get: async (path) => (await call("GET", path)).data,
+    get: async (path) => (await read(path)).data,
     post: async (path, body) => (await call("POST", path, body)).data,
     put: async (path, body) => (await call("PUT", path, body)).data,
     async paginate(path) {
       const out = [];
       let url = path.includes("?") ? `${path}&per_page=100` : `${path}?per_page=100`;
       while (url) {
-        const { data, next } = await call("GET", url);
+        const { data, next } = await read(url);
         out.push(...data);
         url = next;
       }

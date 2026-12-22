@@ -84,3 +84,32 @@ test("client.put sends a PUT with the body", async () => {
     restore();
   }
 });
+
+test("a read GitHub answers with a 5xx is repeated, and a write is not", async () => {
+  const answers = [500, 502, 200, 500];
+  const restore = stubFetch(async () => new Response("[1]", { status: answers.shift() }));
+  try {
+    const api = client("t", { waits: [0, 0] });
+    assert.deepEqual(await api.paginate("/x"), [1]);
+    await assert.rejects(api.post("/x", {}), (e) => e.status === 500);
+    assert.equal(answers.length, 0);
+  } finally {
+    restore();
+  }
+});
+
+test("a read that keeps failing, or fails for a reason of its own, is an error", async () => {
+  let calls = 0;
+  let status = 503;
+  const restore = stubFetch(async () => (calls++, new Response("no", { status })));
+  try {
+    const api = client("t", { waits: [0, 0] });
+    await assert.rejects(api.get("/x"), (e) => e.status === 503);
+    assert.equal(calls, 3);
+    status = 404;
+    await assert.rejects(api.get("/x"), (e) => e.status === 404);
+    assert.equal(calls, 4, "a 404 is an answer");
+  } finally {
+    restore();
+  }
+});
