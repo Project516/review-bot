@@ -147,7 +147,10 @@ test("the audit gets each comment beside its code, and the declarations found", 
 });
 
 test("parseVerdicts needs a verdict on every comment, and accepts them out of order", () => {
-  assert.deepEqual(parseVerdicts('{"comments":[{"id":1,"rests_on":"shown","keep":false,"reason":"r"},{"id":0,"rests_on":"shown","keep":"true"}]}', 2), [true, false]);
+  assert.deepEqual(parseVerdicts('{"comments":[{"id":1,"rests_on":"shown","keep":false,"reason":"r"},{"id":0,"rests_on":"shown","keep":"true"}]}', 2), [
+    { keep: true, basis: "shown", reason: "" },
+    { keep: false, basis: "shown", reason: "r" },
+  ]);
   assert.equal(parseVerdicts('{"comments":[{"id":0,"rests_on":"shown","keep":true}]}', 2), null, "a comment left unjudged is a bad reply");
   assert.equal(parseVerdicts('{"comments":[{"id":0,"rests_on":"shown","keep":"maybe"}]}', 1), null);
   assert.equal(parseVerdicts("keep them all", 1), null);
@@ -174,9 +177,9 @@ test("parseReview and parseReply escape bare dollar pairs while keeping code spa
 });
 
 test("a comment that rests on memory or on unseen code is not kept, whatever the model says", () => {
-  const verdict = (rests_on) => parseVerdicts(JSON.stringify({ comments: [{ id: 0, reason: "r", rests_on, keep: true }] }), 1);
-  assert.deepEqual(verdict("shown"), [true]);
-  assert.deepEqual(verdict("recalled"), [false]);
-  assert.deepEqual(verdict("assumed"), [false]);
-  assert.equal(verdict(undefined), null, "an audit that leaves the field out is retried");
+  const verdict = (rests_on) => parseVerdicts(JSON.stringify({ comments: [{ id: 0, reason: "r", rests_on, keep: true }] }), 1)?.[0].keep;
+  assert.equal(verdict("shown"), true);
+  assert.equal(verdict("recalled"), false);
+  assert.equal(verdict("assumed"), false);
+  assert.equal(verdict(undefined), undefined, "an audit that leaves the field out is retried");
 });

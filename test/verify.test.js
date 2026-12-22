@@ -14,13 +14,15 @@ const comments = [
 function run(keep, seen = {}) {
   return async ({ messages, accept }) => {
     seen.messages = messages;
-    return { value: accept(JSON.stringify({ comments: keep.map((k, id) => ({ id, rests_on: "shown", keep: k })) })), model: "m" };
+    return { value: accept(JSON.stringify({ comments: keep.map((k, id) => ({ id, reason: "because", rests_on: "shown", keep: k })) })), model: "m" };
   };
 }
 
 test("a comment the audit rejects is dropped and the rest are kept in order", async () => {
-  const kept = await verify({ comments, files, dir: tree, cfg, apiKey: "k", log() {}, run: run([false, true]) });
+  const { kept, dropped, model } = await verify({ comments, files, dir: tree, cfg, apiKey: "k", log() {}, run: run([false, true]) });
   assert.deepEqual(kept, [comments[1]]);
+  assert.deepEqual(dropped, [{ ...comments[0], basis: "shown", reason: "because" }]);
+  assert.equal(model, "m");
 });
 
 test("the audit is shown the declaration of a name a comment quotes, and the code at the line", async () => {

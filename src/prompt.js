@@ -210,20 +210,23 @@ export function buildVerifyMessages({ findings, pr, date = today() }) {
 
 const BASES = new Set(["shown", "recalled", "assumed"]);
 
-// parseVerdicts returns, for n comments, an array of keep flags, or null when
+// parseVerdicts returns, for n comments, an array of { keep, basis, reason }, or null when
 // the reply does not judge every comment and say what each one rests on. Null
 // is retried; dropping an unlabelled comment would read as an all-clear.
 export function parseVerdicts(text, n) {
   return firstValid(text, (candidate) => {
     const obj = parseJson(candidate);
     if (!Array.isArray(obj?.comments)) return null;
-    const keep = new Array(n).fill(null);
+    const verdicts = new Array(n).fill(null);
     for (const c of obj.comments) {
       const flag = coerceBool(c?.keep);
       const id = Number.parseInt(c?.id, 10);
-      if (flag !== null && BASES.has(c.rests_on) && id >= 0 && id < n) keep[id] = flag && c.rests_on === "shown";
+      if (flag !== null && BASES.has(c.rests_on) && id >= 0 && id < n) {
+        const reason = typeof c.reason === "string" ? cleanProse(c.reason.trim()) : "";
+        verdicts[id] = { keep: flag && c.rests_on === "shown", basis: c.rests_on, reason };
+      }
     }
-    return keep.every((k) => k !== null) ? keep : null;
+    return verdicts.every(Boolean) ? verdicts : null;
   });
 }
 

@@ -13,7 +13,8 @@ is one Actions secret, and the logs name nothing either.
 - Reads the diff, the code around each change at the head commit, and the CI
   results, and posts one review with inline comments.
 - Checks each comment against the code before posting, and drops claims the
-  repo contradicts or that rest on facts it was not shown.
+  repo contradicts or that rest on facts it was not shown. The review lists the
+  dropped ones, folded, with the reason for each.
 - Approves when nothing needs fixing, so repos that auto-merge can use it as the
   gate. It requests changes only for a defect that survived the check.
 - Answers replies on its threads, and lifts its own request for changes, or a

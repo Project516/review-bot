@@ -126,6 +126,7 @@ async function main() {
   let model = null;
   let comments = [];
   let unchecked = false;
+  let audit = null;
   if (sync?.empty) {
     review = { summary: sync.note, verdict: "approve", complete: true, comments: [] };
     log("sync mode: nothing fork-specific to review, no model run");
@@ -168,7 +169,8 @@ async function main() {
     comments = anchorByQuote(review.comments, patches);
     if (cfg.verify !== false && comments.length) {
       try {
-        comments = await verify({ comments, files, pr, dir: tree, cfg, apiKey: requireEnv("OPENROUTER_API_KEY"), log });
+        audit = await verify({ comments, files, pr, dir: tree, cfg, apiKey: requireEnv("OPENROUTER_API_KEY"), log });
+        comments = audit.kept;
       } catch (e) {
         unchecked = true;
         log(`verify failed, posting unchecked: ${e.message}`);
@@ -176,6 +178,7 @@ async function main() {
     }
   }
 
+  const dropped = audit ? droppedNote({ ...audit, verdict: review.verdict }) : "";
   const unseen = diff.omitted.filter((o) => o.reason === "diff budget exhausted").map((o) => o.path);
   const outcome = settleVerdict({ verdict: review.verdict, kept: comments, unchecked, unseen, open: open?.length ?? null, complete: review.complete });
   const valid = new Map(prFiles.map((f) => [f.filename, validLines(f.patch)]));
@@ -185,7 +188,7 @@ async function main() {
   if (review.verdict !== outcome.verdict || outcome.note) log(`verdict ${review.verdict}: ${outcome.note.split("\n")[0] || "request without an inline comment"}`);
 
   const footerMarker = outcome.held && open?.length ? `${marker}\n${heldMarker(open.map((p) => p.id), outcome.own)}` : marker;
-  const body = (extra) => [review.summary, sync && !sync.empty ? sync.note : "", outcome.note, extra.length ? `**Other notes**\n${extra.map(fmtStray).join("\n")}` : "", footer(model, review.verdict, footerMarker)].filter(Boolean).join("\n\n");
+  const body = (extra) => [review.summary, sync && !sync.empty ? sync.note : "", outcome.note, extra.length ? `**Other notes**\n${extra.map(fmtStray).join("\n")}` : "", dropped, footer(model, review.verdict, footerMarker)].filter(Boolean).join("\n\n");
   const event = cfg.post_verdicts ? VERDICT_EVENT[review.verdict] : "COMMENT";
 
   // Nothing is published yet, so this is the last cheap point to notice the
@@ -211,18 +214,18 @@ async function main() {
   const CANCELLED = "run was cancelled";
   const movedOn = async () => stalePR(await api.get(`${base}/pulls/${job.pr}`), pr.head.sha) ?? ((await superseded()) ? CANCELLED : null);
   const post = (payload) => postReview({ post: () => api.post(`${base}/pulls/${job.pr}/reviews`, payload), posted: alreadyReviewed, stale: movedOn, log });
-  let dropped;
+  let notPosted;
   try {
-    dropped = await post({ commit_id: pr.head.sha, event, body: body(stray), comments: inline });
-    if (!dropped) log(`posted review: ${inline.length} inline, ${stray.length} in body`);
+    notPosted = await post({ commit_id: pr.head.sha, event, body: body(stray), comments: inline });
+    if (!notPosted) log(`posted review: ${inline.length} inline, ${stray.length} in body`);
   } catch (e) {
     if (!(e instanceof GitHubError && e.status === 422) || inline.length === 0) throw e;
     log(`inline comments rejected (${e.message}), posting body only`);
-    dropped = await post({ commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
+    notPosted = await post({ commit_id: pr.head.sha, event, body: body([...inline, ...stray]) });
   }
-  if (dropped) {
+  if (notPosted) {
     // A cancelled run leaves the status to the newer run on the same head.
-    if (dropped !== CANCELLED) await done(`Not posted: ${dropped}`);
+    if (notPosted !== CANCELLED) await done(`Not posted: ${notPosted}`);
     return;
   }
   await done(VERDICT_STATUS[review.verdict]);
@@ -248,6 +251,41 @@ function related(dir, files, { cut, omitted }, { ignore_paths = [] }) {
   const unread = new Set([...cut, ...omitted.map((o) => o.path)]);
   const shown = new Map(read.filter((f) => !unread.has(f.filename)).map((f) => [f.filename, validLines(f.patch)]));
   return { declarations: definitionsOf(dir, used, { ignore_paths, shown }), uses: usesOf(dir, changed, { ignore_paths, shown }) };
+}
+
+const BASIS_NOTE = { recalled: "It rests on something the model recalled.", assumed: "It rests on code that was not shown." };
+
+// GitHub refuses a body over 65,536 characters, and the rest of it needs room.
+const DROPPED_ROOM = 20000;
+
+// asText shows model text as it was written, cut to max characters. Markdown
+// never reads a character reference as syntax, so nothing in the text can end the
+// fold, open a block or hide what follows, and GitHub links no name inside code.
+function asText(text, max) {
+  const plain = text.replaceAll("<span>$</span>", "$").trim();
+  const cut = plain.length > max ? `${plain.slice(0, max)}...` : plain;
+  const escaped = cut.replace(/[!-+/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<code>${escaped.replace(/\r?\n/g, "<br>")}</code>`;
+}
+
+// droppedNote lists the comments the audit dropped, folded, so a person can spot
+// a real finding that was lost. verdict is the one the review gave before the
+// audit.
+export function droppedNote({ kept, dropped, model, verdict }) {
+  if (!dropped.length) return "";
+  const items = [];
+  let room = DROPPED_ROOM;
+  for (const c of dropped) {
+    const why = [c.reason && asText(c.reason, 500), BASIS_NOTE[c.basis]].filter(Boolean).join(" ") || "No reason given.";
+    const item = `- ${asText(c.path, 300)}${Number.isFinite(c.line) ? `:${c.line}` : ""}: ${asText(c.body, 1500)}<br>**Why it was dropped:** ${why}`;
+    if (item.length > room) break;
+    items.push(item);
+    room -= item.length;
+  }
+  if (items.length < dropped.length) items.push(`- ${dropped.length - items.length} more not listed, to keep this review short enough to post.`);
+  const lost = verdict === "request_changes" && !kept.length ? " The review asked for changes before this check." : "";
+  const n = dropped.length === 1 ? "1 comment" : `${dropped.length} comments`;
+  return `<details>\n<summary>${n} dropped by the check</summary>\n\n\`${model}\` judged these wrong or unproven. They are not findings and need no reply.${lost}\n\n${items.join("\n")}\n\n</details>`;
 }
 
 // postReview retries a review GitHub answered with a 5xx, once, and returns

@@ -33,13 +33,14 @@ function definitionsFor(comment, dir, ignore_paths, room) {
   return out;
 }
 
-// verify returns the comments that survive the audit. It throws when no model
+// verify splits the comments into those that survive the audit and those it
+// drops, each with the reason, and names the model. It throws when no model
 // produced a usable audit, and the caller decides what an unchecked review may do.
 export async function verify({ comments, files, pr, dir, cfg, apiKey, log, run = complete }) {
   const patches = new Map(files.map((f) => [f.filename, f.patch]));
   const room = Math.floor((cfg.max_verify_chars ?? 60000) / Math.max(1, comments.length));
   const findings = comments.map((c) => ({ ...c, excerpt: excerptOf(c, dir, patches), definitions: definitionsFor(c, dir, cfg.ignore_paths, room) }));
-  const { value } = await run({
+  const { value, model } = await run({
     apiKey,
     models: rotation(cfg),
     messages: buildVerifyMessages({ findings, pr }),
@@ -50,6 +51,10 @@ export async function verify({ comments, files, pr, dir, cfg, apiKey, log, run =
     attempts: 5,
     log,
   });
-  log(`verify: kept ${value.filter(Boolean).length} of ${comments.length} comments, ${findings.reduce((n, f) => n + f.definitions.length, 0)} declarations shown`);
-  return comments.filter((_, i) => value[i]);
+  log(`verify: kept ${value.filter((v) => v.keep).length} of ${comments.length} comments, ${findings.reduce((n, f) => n + f.definitions.length, 0)} declarations shown`);
+  return {
+    kept: comments.filter((_, i) => value[i].keep),
+    dropped: comments.flatMap((c, i) => (value[i].keep ? [] : [{ ...c, basis: value[i].basis, reason: value[i].reason }])),
+    model,
+  };
 }
