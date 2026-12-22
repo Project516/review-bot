@@ -30,6 +30,9 @@ export const attemptsFor = (models) => Math.max(5, models.length + RESERVE);
 // limit at the model's provider is only about that model.
 const ACCOUNT_LIMIT = /free-models-per-/i;
 
+// Some providers refuse the cap on reasoning and name the parameter.
+const NO_CAP = /unsupported parameter[^}]*reasoning/i;
+
 const NUDGE = {
   role: "system",
   content:
@@ -86,25 +89,32 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
     accountLimited = false;
     used++;
     let res, body;
-    try {
+    const request = {
+      model,
+      messages: [...messages, ...(notes ? [notesMessage(notes)] : []), ...(nudge ? [NUDGE] : [])],
+      temperature: 0.2,
+      max_tokens: maxTokens,
+    };
+    const send = async (extra) => {
       res = await fetch(URL, {
         method: "POST",
         headers: {
           authorization: `Bearer ${apiKey}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({
-          model,
-          messages: [...messages, ...(notes ? [notesMessage(notes)] : []), ...(nudge ? [NUDGE] : [])],
-          temperature: 0.2,
-          max_tokens: maxTokens,
-          // The trace stays out of the published content so a stopped attempt can
-          // hand it on. Capped at half: uncapped, a model can spend all of
-          // max_tokens thinking and return no answer.
-          reasoning: { max_tokens: Math.floor(maxTokens / 2), exclude: false },
-        }),
+        body: JSON.stringify({ ...request, ...extra }),
       });
       body = await res.text();
+    };
+    try {
+      // The trace stays out of the published content so a stopped attempt can
+      // hand it on. Capped at half: uncapped, a model can spend all of
+      // max_tokens thinking and return no answer.
+      await send({ reasoning: { max_tokens: Math.floor(maxTokens / 2), exclude: false } });
+      if (res.status === 400 && NO_CAP.test(body)) {
+        log(`${model} does not take a reasoning cap, asking without one`);
+        await send();
+      }
     } catch (e) {
       // A disconnected response spends an attempt, not the whole run.
       last = `${model} connection failed: ${e.message}${e.cause ? ` (${e.cause.code ?? e.cause.message})` : ""}`;
