@@ -14,7 +14,7 @@ const comments = [
 function run(keep, seen = {}) {
   return async ({ messages, accept }) => {
     seen.messages = messages;
-    return { value: accept(JSON.stringify({ comments: keep.map((k, id) => ({ id, keep: k })) })), model: "m" };
+    return { value: accept(JSON.stringify({ comments: keep.map((k, id) => ({ id, rests_on: "shown", keep: k })) })), model: "m" };
   };
 }
 
