@@ -136,6 +136,8 @@ function grep(dir, patterns, ignore_paths) {
     env: { ...process.env, LC_ALL: "C" },
     maxBuffer: 16e6,
   });
+  // No grep, or no tree, is not the same as no hits.
+  if (found.error?.code === "ENOENT") throw found.error;
   const hits = [];
   for (const line of (found.stdout ?? "").split("\n")) {
     const m = line.match(/^\.\/(.+?):(\d+):(.*)$/);

@@ -117,6 +117,10 @@ test("a repository over the size limit, or a refused download, is an error and l
   assert.equal(readdirSync(scratch).length, before, "the half-extracted tree is removed");
 });
 
+test("a search that could not start is an error, not an empty result", () => {
+  assert.throws(() => definitionsOf(`${tree}/missing`, ["IncompleteRead"]), /ENOENT/);
+});
+
 test("a name that is not an identifier is not searched for", () => {
   assert.deepEqual(definitionsOf(tree, ["IncompleteRead|.*", "a b"]), []);
 });
