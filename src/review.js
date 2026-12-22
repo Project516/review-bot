@@ -13,6 +13,7 @@ import { redactor } from "./log.js";
 import { reply, fetchThreads, isSettled, isOpenPoint, staleRequests, approveIfSettled, heldMarker, footer, fetchChecks, stalePR } from "./reply.js";
 import { siblingsOf, checksBrief, prFacts, renderFacts } from "./facts.js";
 import { definitionsOf, downloadTree, headContext, namesIn, usesOf } from "./lookup.js";
+import { excerptProse } from "./style.js";
 import { verify } from "./verify.js";
 import { syncDiff, syncPrompt } from "./sync.js";
 import { statuses, statusApi } from "./status.js";
@@ -256,14 +257,13 @@ function related(dir, files, { cut, omitted }, { ignore_paths = [] }) {
 const BASIS_NOTE = { recalled: "It rests on something the model recalled.", assumed: "It rests on code that was not shown." };
 
 // droppedNote lists the comments the audit dropped, folded, so a person can spot
-// a real finding that was lost. Each one is a list item with its later lines
-// indented, so a code fence left open by the cut ends with the item.
+// a real finding that was lost. verdict is the one the review gave before the
+// audit. Later lines are indented to stay inside their list item.
 export function droppedNote({ kept, dropped, model, verdict }) {
   if (!dropped.length) return "";
-  const cut = (s) => (s.length > 1500 ? `${s.slice(0, 1500)}...` : s);
   const items = dropped.map((c) => {
     const why = [c.reason, BASIS_NOTE[c.basis]].filter(Boolean).join(" ") || "No reason given.";
-    return `${fmtStray({ ...c, body: cut(c.body) })}\n\n**Why it was dropped:** ${cut(why)}`.replace(/\n(?=.)/g, "\n  ");
+    return `${fmtStray({ ...c, body: excerptProse(c.body, 1500) })}\n\n**Why it was dropped:** ${excerptProse(why, 1500)}`.replace(/\n(?=.)/g, "\n  ");
   });
   const lost = verdict === "request_changes" && !kept.length ? " The review asked for changes before this check." : "";
   const n = dropped.length === 1 ? "1 comment" : `${dropped.length} comments`;

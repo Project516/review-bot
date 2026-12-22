@@ -20,6 +20,22 @@ test("the note says when the check removed every reason for a request for change
   assert.doesNotMatch(droppedNote({ kept: [], dropped, model: "m", verdict: "approve" }), /asked for changes/);
 });
 
+test("HTML in a dropped comment or its reason cannot close the fold or hide what follows", () => {
+  const body = "Defect </details> in `<b>` and <span>$</span>A.\n\n<!--\nhidden\n\n```html\n<i>\n```";
+  const note = droppedNote({ kept: [{}], dropped: [{ path: "a.js", line: 1, body, basis: "shown", reason: "No <!-- here." }], model: "m", verdict: "approve" });
+  assert.equal(note.match(/<\/details>/g).length, 1);
+  assert.doesNotMatch(note, /<!--/);
+  assert.match(note, /`<b>` and <span>\$<\/span>A/, "code and the dollar wrapper stay as they are");
+  assert.match(note, /```html\n  <i>\n  ```/);
+});
+
+test("a code block the cut leaves open is closed before the reason", () => {
+  const body = `Breaks.\n\n\`\`\`js\n${"if (a < b) f();\n".repeat(200)}\`\`\``;
+  const note = droppedNote({ kept: [{}], dropped: [{ path: "a.js", line: 1, body, basis: "shown", reason: "r" }], model: "m", verdict: "approve" });
+  assert.match(note, /\.\.\.\n  ```\n\n  \*\*Why it was dropped:\*\* r/);
+  assert.doesNotMatch(note, /&lt;/, "the cut block is still code");
+});
+
 test("nothing dropped adds nothing, and a long comment is cut", () => {
   assert.equal(droppedNote({ kept: [{}], dropped: [], model: "m", verdict: "approve" }), "");
   const long = droppedNote({ kept: [], dropped: [{ ...dropped[0], body: "x".repeat(9000) }], model: "m", verdict: "approve" });

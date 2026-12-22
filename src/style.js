@@ -12,7 +12,9 @@
 // dollar on such a line in <span>$</span> breaks the text node and renders a
 // plain dollar sign.
 
-const SPANS = [/```[\s\S]*?```/g, /``(?:[^`\n]|`(?!`))+``/g, /`[^`\n]*`/g, /\]\([^)]*\)/g, /<!--[\s\S]*?-->/g, /<span>\$<\/span>/g];
+const CODE = [/```[\s\S]*?```/g, /``(?:[^`\n]|`(?!`))+``/g, /`[^`\n]*`/g];
+const DOLLAR = /<span>\$<\/span>/g;
+const SPANS = [...CODE, /\]\([^)]*\)/g, /<!--[\s\S]*?-->/g, DOLLAR];
 const DASHES = ["—", "–", "‒", "―", "−"];
 
 const OPEN = "([{";
@@ -27,9 +29,9 @@ const tally = (s, chars) => chars.split("").reduce((n, c) => n + s.split(c).leng
 const openDelta = (s) => tally(s, OPEN) - tally(s, CLOSE);
 
 // Mask protected spans, transform prose, restore by index. NUL does not occur in markdown.
-function withMaskedSpans(text, transform) {
+function withMaskedSpans(text, transform, spans = SPANS) {
   const saved = [];
-  const masked = text.replace(new RegExp(SPANS.map((p) => p.source).join("|"), "g"), (m) => {
+  const masked = text.replace(new RegExp(spans.map((p) => p.source).join("|"), "g"), (m) => {
     saved.push(m);
     return `\0${saved.length - 1}\0`;
   });
@@ -54,6 +56,17 @@ export function escapeMath(text) {
       })
       .join("\n"),
   );
+}
+
+// excerptProse cuts text to max characters and makes it safe inside a fold: a
+// code block the cut left open is closed, and HTML outside code is shown as text.
+export function excerptProse(text, max) {
+  let out = text;
+  if (text.length > max) {
+    out = `${text.slice(0, max)}...`;
+    if ((out.match(/^\s*```/gm) ?? []).length % 2) out += "\n```";
+  }
+  return withMaskedSpans(out, (masked) => masked.replace(/</g, "&lt;"), [...CODE, DOLLAR]);
 }
 
 export function cleanProse(text) {
