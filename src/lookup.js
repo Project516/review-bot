@@ -115,8 +115,8 @@ const MODIFIERS = "((export|pub|public|private|protected|static|async|final|abst
 // The return type in front of a method in Java, C, C++, C# or Dart, which have
 // no declaring keyword.
 const TYPED = "([A-Za-z_][A-Za-z0-9_<>,.?:]*(\\[\\])*[[:space:]&*]+)+";
-// Words that open a statement which reads like a typed declaration.
-const STATEMENT = /^\s*(return|await|new|throw|else|yield|case|assert|if|elif|while|for|in|not|and|or|delete|goto|raise|echo|print|using|import|from)\b/;
+// Words that open a statement which reads like a declaration or a call.
+const STATEMENT = /^\s*(return|await|new|throw|else|yield|case|assert|if|elif|while|for|switch|catch|in|not|and|or|delete|goto|raise|echo|print|using|import|from)\b/;
 
 // Longer lines are data or minified code, and slow to match.
 const MAX_LINE = 1000;
@@ -129,7 +129,7 @@ const plainNames = (names) => [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za
 // One grep for every name, so the cost does not grow with the list. A tree too
 // large to finish in time gives what was found so far.
 function grep(dir, patterns, ignore_paths) {
-  const found = spawnSync("grep", ["-rInE", "-m", "200", "--exclude-dir=.git", "--exclude-dir=node_modules", ...patterns.flatMap((p) => ["-e", p]), "."], {
+  const found = spawnSync("grep", ["-rInE", "--exclude-dir=.git", "--exclude-dir=node_modules", ...patterns.flatMap((p) => ["-e", p]), "."], {
     cwd: dir,
     encoding: "utf8",
     timeout: 20000,
@@ -227,7 +227,7 @@ export function namesIn(patches, max = 80) {
         if (name) changed.add(name);
       }
       if (!line.startsWith("+")) continue;
-      for (const [, name] of text.matchAll(CALLED)) if (name.length > 2) used.add(name);
+      for (const [, name] of text.matchAll(CALLED)) if (name.length > 2 && !STATEMENT.test(name)) used.add(name);
       for (const [, name] of text.matchAll(TYPE_NAME)) used.add(name);
     }
   }

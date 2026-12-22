@@ -74,6 +74,7 @@ test("a method with no declaring keyword is found by its return type, and its ca
 test("a patch gives the names it uses and the functions it changes", () => {
   const patch = "@@ -3,3 +3,4 @@ static int outer(int a) {\n   int b = 1;\n+  Chunk c = readChunk(b);\n-void gone(int x) {\n+  return total(c);";
   assert.deepEqual(namesIn([patch, undefined]), { used: ["readChunk", "Chunk", "total"], changed: ["outer", "gone"] });
+  assert.deepEqual(namesIn(["+  switch (kind(x)) {\n+  } catch (e) {"]), { used: ["kind"], changed: [] }, "a keyword is not a name");
   assert.deepEqual(namesIn([`+${"a".repeat(200000)}`]), { used: [], changed: [] }, "a line of data is skipped, not searched");
 });
 
