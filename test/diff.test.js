@@ -76,11 +76,18 @@ test("each commentable line is numbered for the model, and a removed line is not
 test("a file whose diff was cut short is reported, and one left out whole is not listed twice", () => {
   const big = `@@ -0,0 +1,300 @@\n${Array.from({ length: 300 }, (_, i) => `+line ${i}`).join("\n")}`;
   const files = [{ filename: "big.js", status: "added", additions: 300, deletions: 0, patch: big }];
-  const { text, cut, omitted } = renderDiff(files, { max_diff_chars: 9000 });
+  const { text, cut, omitted } = renderDiff(files, { max_diff_chars: 5000 });
   assert.deepEqual(cut, ["big.js"]);
   assert.deepEqual(omitted, []);
   assert.match(text, /\(truncated\)/);
   assert.deepEqual(renderDiff(files, { max_diff_chars: 50 }).cut, []);
+});
+
+test("a file larger than its share is shown whole when the whole diff fits", () => {
+  const big = `@@ -0,0 +1,300 @@\n${Array.from({ length: 300 }, (_, i) => `+line ${i}`).join("\n")}`;
+  const { text, cut } = renderDiff([{ filename: "big.js", status: "added", additions: 300, deletions: 0, patch: big }], { max_diff_chars: 9000 });
+  assert.deepEqual(cut, []);
+  assert.match(text, /line 299/);
 });
 
 test("lineTexts maps new-side lines to their text", () => {

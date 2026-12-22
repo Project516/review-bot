@@ -16,7 +16,9 @@ const NO_SCORE = "no published intelligence score";
 // fallback ends the rotation. It is never a pin.
 const DEFAULTS = {
   pin: 5,
-  min_context: 65536,
+  // Holds max_diff_chars and max_facts_chars at about three characters a token,
+  // plus the answer.
+  min_context: 200000,
   min_completion_tokens: 16384,
   excluded_ids: [],
   fallback: ROUTER,

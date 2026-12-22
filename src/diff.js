@@ -109,13 +109,15 @@ export function splitComments(comments, valid, verdict) {
   return { inline, stray, verdict: verdict === "request_changes" && !inline.length ? "comment" : verdict };
 }
 
-const TEST_PATH = /(^|\/)(tests?|__tests__|spec|specs)(\/|$)|[._-](test|spec)\.[^/]*$|(^|\/)test_[^/]*$/i;
+export const TEST_PATH = /(^|\/)(tests?|__tests__|spec|specs)(\/|$)|[._-](test|spec)\.[^/]*$|(^|\/)test_[^/]*$/i;
 
 // Source files are drawn before test files so a tight budget goes to the code
 // under review. A file that does not fit is cut, not dropped, when a useful part
 // fits. The file named in first goes before any other.
 export function renderDiff(files, { ignore_paths = [], max_diff_chars = 60000, first } = {}) {
-  const perFile = Math.floor(max_diff_chars / 3);
+  // One file is held to a share only when the whole diff does not fit.
+  const fits = files.reduce((n, f) => n + (f.patch && !ignored(f.filename, ignore_paths) ? numbered(f.patch).length + f.filename.length + 100 : 0), 0) <= max_diff_chars;
+  const perFile = fits ? max_diff_chars : Math.floor(max_diff_chars / 3);
   const omitted = [];
   const cut = [];
   let text = "";

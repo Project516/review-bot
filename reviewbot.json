@@ -17,8 +17,8 @@
   "post_verdicts": true,
   "verify": true,
   "max_output_tokens": 24000,
-  "max_diff_chars": 60000,
-  "max_facts_chars": 15000,
+  "max_diff_chars": 300000,
+  "max_facts_chars": 90000,
   "ignore_paths": [
     "pnpm-lock.yaml",
     "package-lock.json",

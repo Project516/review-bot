@@ -21,7 +21,7 @@ The pins in `reviewbot.json` are the best free models from the last weekly re-pi
 ### 4. Right about what it saw
 
 - An inline comment is checked against the real diff. A comment on a line the model got wrong moves into the review body.
-- The prompt says what the model has (the diff, the code around each change at head, the checks) and names every gap, so a silence never reads as an all-clear. It carries today's date, because the model's knowledge is older.
+- The prompt says what the model has (the diff, the code around each change at head, declarations of what the diff uses, callers of what it changes, the checks) and names every gap, so a silence never reads as an all-clear. It carries today's date, because the model's knowledge is older.
 - `src/verify.js` drops comments the code contradicts or that rest on a fact nobody showed.
 - Nothing in the review logic is specific to one repository or language.
 - Only a parsed review is published. Working notes, a classifier verdict or a truncated chain of thought is retried, and a job that never gets a review fails instead of posting one.

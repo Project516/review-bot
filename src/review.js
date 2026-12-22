@@ -3,16 +3,16 @@
 // job, hands off to reply.js.
 import { pathToFileURL } from "node:url";
 import { loadConfig, requireEnv, readJob } from "./config.js";
-import { decide } from "./policy.js";
+import { decide, trusted } from "./policy.js";
 import { client, installationToken, appSlug, GitHubError } from "./github.js";
-import { renderDiff, validLines, splitComments, settleVerdict, anchorByQuote } from "./diff.js";
+import { ignored, renderDiff, validLines, splitComments, settleVerdict, anchorByQuote } from "./diff.js";
 import { buildMessages, parseReview } from "./prompt.js";
 import { complete } from "./openrouter.js";
 import { rotation } from "./models.js";
 import { redactor } from "./log.js";
 import { reply, fetchThreads, isSettled, isOpenPoint, staleRequests, approveIfSettled, heldMarker, footer, fetchChecks, stalePR } from "./reply.js";
 import { siblingsOf, checksBrief, prFacts, renderFacts } from "./facts.js";
-import { downloadTree, headContext } from "./lookup.js";
+import { definitionsOf, downloadTree, headContext, namesIn, usesOf } from "./lookup.js";
 import { verify } from "./verify.js";
 import { syncDiff, syncPrompt } from "./sync.js";
 import { statuses, statusApi } from "./status.js";
@@ -56,7 +56,7 @@ async function main() {
       const writer = client(await installationToken(appId, privateKey, job.installation, RESOLVE_PERMISSIONS));
       await writer.graphql(RESOLVE_MUTATION, { id });
     };
-    await reply({ api, job, cfg, log, slug, resolveThread, apiKey: requireEnv("OPENROUTER_API_KEY") });
+    await reply({ api, token, job, cfg, log, slug, resolveThread, apiKey: requireEnv("OPENROUTER_API_KEY") });
     return;
   }
 
@@ -108,7 +108,13 @@ async function main() {
   try {
     const slug = await appSlug(appId, privateKey);
     const { threads } = await fetchThreads(api.graphql, job.repo, job.pr);
-    const point = (t) => ({ id: t.comments.nodes[0].databaseId, path: t.comments.nodes[0].path, body: t.comments.nodes[0].body });
+    const point = (t) => ({
+      id: t.comments.nodes[0].databaseId,
+      path: t.comments.nodes[0].path,
+      body: t.comments.nodes[0].body,
+      // Anyone can reply on a public repo, so only a trusted answer is passed on.
+      answer: t.comments.nodes.slice(1).findLast((c) => trusted(c.author?.login, cfg))?.body,
+    });
     settled = threads.filter((t) => isSettled(t, slug)).map(point);
     open = threads.filter((t) => isOpenPoint(t, slug)).map(point);
   } catch (e) {
@@ -140,9 +146,10 @@ async function main() {
       const context = tree ? headContext(tree, files, cfg) : null;
       const siblings = await siblingsOf(api, job.repo, pr.base.ref, files, cfg);
       const checks = checksBrief(await fetchChecks(api, job.repo, pr.head.sha, log));
-      facts = renderFacts({ context, siblings, checks, pr: prFacts({ files, baseRef: pr.base.ref }), max_chars: cfg.max_facts_chars });
+      const { declarations, uses } = tree ? related(tree, files, diff, cfg) : {};
+      facts = renderFacts({ context, siblings, declarations, uses, checks, pr: prFacts({ files, baseRef: pr.base.ref }), max_chars: cfg.max_facts_chars });
       const shown = [...(context?.values() ?? [])].filter(Boolean).length;
-      log(`facts: ${shown} files with surrounding code, ${siblings.size} folders listed, checks ${checks ? "read" : "unavailable"}`);
+      log(`facts: ${shown} files with surrounding code, ${declarations?.length ?? 0} declarations, ${uses?.length ?? 0} callers, ${siblings.size} folders listed, checks ${checks ? "read" : "unavailable"}`);
     } catch (e) {
       log(`facts unavailable, reviewing on the diff alone: ${e.message}`);
     }
@@ -161,7 +168,7 @@ async function main() {
     comments = anchorByQuote(review.comments, patches);
     if (cfg.verify !== false && comments.length) {
       try {
-        comments = await verify({ comments, files, dir: tree, cfg, apiKey: requireEnv("OPENROUTER_API_KEY"), log });
+        comments = await verify({ comments, files, pr, dir: tree, cfg, apiKey: requireEnv("OPENROUTER_API_KEY"), log });
       } catch (e) {
         unchecked = true;
         log(`verify failed, posting unchecked: ${e.message}`);
@@ -230,6 +237,17 @@ async function main() {
     const slug = await appSlug(appId, privateKey);
     await approveIfSettled({ api, repo: job.repo, pr: job.pr, slug, cfg, model, log }).catch((e) => log(`held review not lifted: ${e.message}`));
   }
+}
+
+// related looks up what the diff relies on but does not show: declarations of
+// the names its added lines use, and callers of the functions it changes.
+function related(dir, files, { cut, omitted }, { ignore_paths = [] }) {
+  const read = files.filter((f) => f.patch && !ignored(f.filename, ignore_paths));
+  const { used, changed } = namesIn(read.map((f) => f.patch));
+  // A file the diff budget cut is not one the model has read.
+  const unread = new Set([...cut, ...omitted.map((o) => o.path)]);
+  const shown = new Map(read.filter((f) => !unread.has(f.filename)).map((f) => [f.filename, validLines(f.patch)]));
+  return { declarations: definitionsOf(dir, used, { ignore_paths, shown }), uses: usesOf(dir, changed, { ignore_paths, shown }) };
 }
 
 // postReview retries a review GitHub answered with a 5xx, once, and returns
