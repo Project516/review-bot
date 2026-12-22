@@ -13,7 +13,6 @@ import { redactor } from "./log.js";
 import { reply, fetchThreads, isSettled, isOpenPoint, staleRequests, approveIfSettled, heldMarker, footer, fetchChecks, stalePR } from "./reply.js";
 import { siblingsOf, checksBrief, prFacts, renderFacts } from "./facts.js";
 import { definitionsOf, downloadTree, headContext, namesIn, usesOf } from "./lookup.js";
-import { excerptProse } from "./style.js";
 import { verify } from "./verify.js";
 import { syncDiff, syncPrompt } from "./sync.js";
 import { statuses, statusApi } from "./status.js";
@@ -256,15 +255,34 @@ function related(dir, files, { cut, omitted }, { ignore_paths = [] }) {
 
 const BASIS_NOTE = { recalled: "It rests on something the model recalled.", assumed: "It rests on code that was not shown." };
 
+// GitHub refuses a body over 65,536 characters, and the rest of it needs room.
+const DROPPED_ROOM = 20000;
+
+// asText shows model text as it was written, cut to max characters. Markdown
+// never reads a character reference as syntax, so nothing in the text can end the
+// fold, open a block or hide what follows, and GitHub links no name inside code.
+function asText(text, max) {
+  const plain = text.replaceAll("<span>$</span>", "$").trim();
+  const cut = plain.length > max ? `${plain.slice(0, max)}...` : plain;
+  const escaped = cut.replace(/[!-+/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return `<code>${escaped.replace(/\r?\n/g, "<br>")}</code>`;
+}
+
 // droppedNote lists the comments the audit dropped, folded, so a person can spot
 // a real finding that was lost. verdict is the one the review gave before the
-// audit. Later lines are indented to stay inside their list item.
+// audit.
 export function droppedNote({ kept, dropped, model, verdict }) {
   if (!dropped.length) return "";
-  const items = dropped.map((c) => {
-    const why = [c.reason, BASIS_NOTE[c.basis]].filter(Boolean).join(" ") || "No reason given.";
-    return `${fmtStray({ ...c, body: excerptProse(c.body, 1500) })}\n\n**Why it was dropped:** ${excerptProse(why, 1500)}`.replace(/\n(?=.)/g, "\n  ");
-  });
+  const items = [];
+  let room = DROPPED_ROOM;
+  for (const c of dropped) {
+    const why = [c.reason && asText(c.reason, 500), BASIS_NOTE[c.basis]].filter(Boolean).join(" ") || "No reason given.";
+    const item = `- ${asText(c.path, 300)}${Number.isFinite(c.line) ? `:${c.line}` : ""}: ${asText(c.body, 1500)}<br>**Why it was dropped:** ${why}`;
+    if (item.length > room) break;
+    items.push(item);
+    room -= item.length;
+  }
+  if (items.length < dropped.length) items.push(`- ${dropped.length - items.length} more not listed, to keep this review short enough to post.`);
   const lost = verdict === "request_changes" && !kept.length ? " The review asked for changes before this check." : "";
   const n = dropped.length === 1 ? "1 comment" : `${dropped.length} comments`;
   return `<details>\n<summary>${n} dropped by the check</summary>\n\n\`${model}\` judged these wrong or unproven. They are not findings and need no reply.${lost}\n\n${items.join("\n")}\n\n</details>`;
