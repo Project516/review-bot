@@ -26,6 +26,10 @@ const RESERVE = 3;
 
 export const attemptsFor = (models) => Math.max(5, models.length + RESERVE);
 
+// OpenRouter's own limit covers every free model, so switching does not help. A
+// limit at the model's provider is only about that model.
+const ACCOUNT_LIMIT = /free-models-per-/i;
+
 const NUDGE = {
   role: "system",
   content:
@@ -54,6 +58,8 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
   let last = "no attempt made";
   let nudge = false;
   let notes = null;
+  const asked = new Set();
+  let accountLimited = false;
   // Requests actually made; the loop stops early once every name is dead.
   let used = 0;
   // Walks the rotation, skipping models already proven dead.
@@ -67,13 +73,17 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
   };
 
   for (let i = 0; i < tries; i++) {
-    if (i) {
-      const wait = waitFor(i, backoff);
-      log(`openrouter attempt ${i} failed (${last}), retrying in ${wait / 1000}s`);
-      await sleep(wait);
-    }
     const model = nextLive();
     if (!model) break;
+    if (i) {
+      // A model not asked yet is asked at once: the wait is for one that has
+      // already failed, or for the account's own limit to pass.
+      const wait = asked.has(model) || accountLimited ? waitFor(i, backoff) : 0;
+      log(`openrouter attempt ${i} failed (${last}), ${wait ? `retrying in ${wait / 1000}s` : "trying the next model"}`);
+      if (wait) await sleep(wait);
+    }
+    asked.add(model);
+    accountLimited = false;
     used++;
     let res, body;
     try {
@@ -109,10 +119,17 @@ export async function complete({ apiKey, models, messages, accept = (t) => t, at
       // param, or a diff too big for the window), so the next model rejects it
       // too and retiring this one would drop a good model.
       if (res.status === 404) dead.add(model);
+      accountLimited = res.status === 429 && ACCOUNT_LIMIT.test(body);
       last = `${model} ${res.status}: ${body.slice(0, 300)}`;
       continue;
     }
-    const data = JSON.parse(body);
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      last = `${model} sent a response that is not JSON (${body.length} chars)`;
+      continue;
+    }
     const choice = data.choices?.[0];
     const text = choice?.message?.content;
     const picked = data.model ?? model;

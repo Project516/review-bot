@@ -281,3 +281,32 @@ test("keeps only the end of a long trace", async (t) => {
   assert.equal(body.length, 12000);
   assert.ok(body.endsWith("the conclusion"));
 });
+
+const limited = (message) => new Response(JSON.stringify({ error: { message, code: 429 } }), { status: 429 });
+
+test("a model not asked yet is asked at once, and one that already failed is waited for", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  stub([limited("a is temporarily rate-limited upstream"), limited("b is temporarily rate-limited upstream"), reply("ok")]);
+  const logs = [];
+  await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 1, log: (line) => logs.push(line) });
+  assert.match(logs[0], /trying the next model/);
+  assert.match(logs[1], /retrying in 0\.002s/, "both models have failed, so the third attempt waits");
+});
+
+test("the account's own limit is waited out, since every free model shares it", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  stub([limited("Rate limit exceeded: free-models-per-min."), reply("ok")]);
+  const logs = [];
+  await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 1, log: (line) => logs.push(line) });
+  assert.match(logs[0], /retrying in 0\.001s/);
+});
+
+test("a response cut off in transit spends an attempt, not the run", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => (globalThis.fetch = original));
+  stub([new Response('{"choices":[{"mess', { status: 200 }), reply("ok")]);
+  const { value } = await complete({ apiKey: "k", models: ["a", "b"], messages: [], backoff: 0, log: () => {} });
+  assert.equal(value, "ok");
+});
