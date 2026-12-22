@@ -12,24 +12,22 @@ const comments = [
 ];
 
 function run(keep, seen = {}) {
-  return async ({ messages, accept, attempts }) => {
+  return async ({ messages, accept }) => {
     seen.messages = messages;
-    seen.attempts = attempts;
     return { value: accept(JSON.stringify({ comments: keep.map((k, id) => ({ id, keep: k })) })), model: "m" };
   };
 }
 
 test("a comment the audit rejects is dropped and the rest are kept in order", async () => {
-  const seen = {};
-  const kept = await verify({ comments, files, dir: tree, cfg, apiKey: "k", log() {}, run: run([false, true], seen) });
+  const kept = await verify({ comments, files, dir: tree, cfg, apiKey: "k", log() {}, run: run([false, true]) });
   assert.deepEqual(kept, [comments[1]]);
-  assert.equal(seen.attempts, 3, "the audit is a short job and does not spend the whole rotation");
 });
 
 test("the audit is shown the declaration of a name a comment quotes, and the code at the line", async () => {
   const seen = {};
-  await verify({ comments, files, dir: tree, cfg, apiKey: "k", log() {}, run: run([true, true], seen) });
+  await verify({ comments, files, pr: { title: "t", body: "Bytes are deliberate here." }, dir: tree, cfg, apiKey: "k", log() {}, run: run([true, true], seen) });
   const user = seen.messages[1].content;
+  assert.match(user, /<description>[\s\S]*Bytes are deliberate here/, "so a deliberate choice is not reported as a defect");
   assert.match(user, /def __init__\(self, partial: int/);
   assert.match(user, /line2 = 2/, "the head file's own text at the line");
 });

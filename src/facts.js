@@ -57,7 +57,9 @@ export function prFacts({ files, baseRef }) {
 // Code around a change gets the larger share of the budget. Folder listings fill
 // the rest, and checks and the description are set aside first.
 const CODE_SHARE = 0.7;
-const PER_FILE_CHARS = 3000;
+const PER_FILE_CHARS = 12000;
+// Room for the heading and fence around one file's code.
+const HEADING_CHARS = 250;
 
 // Gaps are named so a model that finds nothing wrong stops rather than inventing
 // a problem.
@@ -68,11 +70,13 @@ const PER_FILE_CHARS = 3000;
 // max_chars caps the block: a big PR would otherwise exceed every pinned model's
 // context and fail with 400 on each. Anything the cap cuts is named in the gaps
 // line, so a cut file never reads as a clean one.
-export function renderFacts({ context, siblings, checks, pr, max_chars = 15000 }) {
+// declarations and uses are blocks from lookup.js: what the diff relies on, and
+// who calls what it changes.
+export function renderFacts({ context, siblings, declarations = [], uses = [], checks, pr, max_chars = 15000 }) {
   const held = (checks ? checks.length : 0) + (pr ? pr.length : 0) + 400;
   const codeBudget = Math.max(0, Math.floor((max_chars - held) * CODE_SHARE));
   const readable = [...(context ?? [])].filter(([, text]) => text);
-  const perFile = Math.max(400, Math.min(PER_FILE_CHARS, Math.floor(codeBudget / Math.max(1, readable.length))));
+  const perFile = Math.max(400, Math.min(PER_FILE_CHARS, Math.floor(codeBudget / Math.max(1, readable.length)) - HEADING_CHARS));
 
   const parts = [];
   const cut = [];
@@ -85,6 +89,15 @@ export function renderFacts({ context, siblings, checks, pr, max_chars = 15000 }
       continue;
     }
     if (text.length > perFile) partial.push(path);
+    parts.push(block);
+    spent += block.length;
+  }
+  let cutBlocks = 0;
+  for (const block of [...declarations, ...uses]) {
+    if (spent + block.length > max_chars - held) {
+      cutBlocks++;
+      continue;
+    }
     parts.push(block);
     spent += block.length;
   }
@@ -107,7 +120,8 @@ export function renderFacts({ context, siblings, checks, pr, max_chars = 15000 }
   const unreadable = [...(context?.keys() ?? [])].filter((p) => context.get(p) === null);
   const missingDir = [...(siblings?.keys() ?? [])].filter((d) => siblings.get(d) == null);
   const gaps = [
-    "the rest of the repository is not shown: a function, class or setting that the diff uses but does not define is unknown to you, so do not describe it",
+    cutBlocks ? `${cutBlocks} declarations or callers were left out for length` : null,
+    "the rest of the repository is not shown: a function, class or setting that the diff uses and whose declaration is not shown here is unknown to you, so do not describe it",
     "a file this pull request adds is shown whole in the diff, so for those you get the names of what is beside them instead",
     context == null ? "the files around the changes could not be read at all" : null,
     unreadable.length ? `no surrounding code available for: ${unreadable.join(", ")}` : null,

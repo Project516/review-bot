@@ -49,7 +49,7 @@ test("a model already in the rotation keeps its place when its score goes missin
   assert.deepEqual(ranked.map((r) => r.id), ["a/pin:free", "b/pin:free", "d/spare:free", "e/new:free"], "last week's order stands, newcomers go after it");
   assert.deepEqual(ranked.filter((r) => r.held).map((r) => r.id), ["a/pin:free", "d/spare:free"]);
   assert.deepEqual(rejected, [
-    { id: "c/pin:free", reason: "context under 65536" },
+    { id: "c/pin:free", reason: "context under 200000" },
     { id: "f/new-unscored:free", reason: "no published intelligence score" },
   ], "only the missing score is forgiven, and only for a model already in the rotation");
   const change = compare(cfg.models, ranked, rejected, { ...cfg, model_selection: { pin: 2 } });
@@ -74,7 +74,7 @@ test("leaves out a model too small for a PR diff or a review", () => {
   assert.deepEqual(ranked.map((r) => r.id), ["c/fine:free"]);
   assert.deepEqual(
     rejected.map((r) => `${r.id}: ${r.reason}`),
-    ["a/tiny-context:free: context under 65536", "b/tiny-output:free: output cap under 16384"],
+    ["a/tiny-context:free: context under 200000", "b/tiny-output:free: output cap under 16384"],
   );
 });
 
@@ -145,7 +145,7 @@ test("a pin that left the free list is reported apart from one that ranked lower
   ]);
   assert.deepEqual(change.outranked, [
     { id: "e/unscored:free", reason: "no published intelligence score" },
-    { id: "f/small:free", reason: "context under 65536" },
+    { id: "f/small:free", reason: "context under 200000" },
   ]);
   assert.equal(change.changed, true);
 });
@@ -318,7 +318,7 @@ test("the free count counts the free models, and a pin that went paid is named",
   ]);
   assert.equal(free, 3, "all three are priced at zero, and all three count as free");
   assert.equal(ranked.length, 2, "one of them is too small to review a PR");
-  assert.deepEqual(rejected, [{ id: "c/tiny:free", reason: "context under 65536" }]);
+  assert.deepEqual(rejected, [{ id: "c/tiny:free", reason: "context under 200000" }]);
   const body = renderReport({ ranked, rejected, current: [], change: compare([], ranked, rejected), free });
   assert.match(body, /3 free models, 2 big enough/, body);
   assert.doesNotMatch(body, /cost money now/, "nothing here went paid yet");

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { gutter, ignored, validLines } from "./diff.js";
+import { gutter, ignored, TEST_PATH, validLines } from "./diff.js";
 
 const MAX_TREE_BYTES = 200e6;
 const MAX_FILE_BYTES = 1e6;
@@ -68,6 +68,10 @@ export function windowOf(texts, centers, before = 12, after = before, skip = new
   return out.join("\n");
 }
 
+// Enough lines to hold the whole function around most changes, with the guards
+// above it.
+const AROUND = 60;
+
 // Added files are already shown whole in the diff, so only modified files are
 // listed. A file that cannot be read is null.
 export function headContext(dir, files, { ignore_paths = [] } = {}) {
@@ -75,7 +79,7 @@ export function headContext(dir, files, { ignore_paths = [] } = {}) {
   for (const f of files) {
     if (ignored(f.filename, ignore_paths) || f.status === "removed" || f.status === "added" || !f.patch) continue;
     const text = readFileAt(dir, f.filename);
-    out.set(f.filename, text == null ? null : windowOf(textsOf(text), addedLines(f.patch), 20, 20, validLines(f.patch)));
+    out.set(f.filename, text == null ? null : windowOf(textsOf(text), addedLines(f.patch), AROUND, AROUND, validLines(f.patch)));
   }
   return out;
 }
@@ -107,26 +111,138 @@ export function identifiers(text, max = 8) {
 
 const DECL = "(def|class|function|func|fn|struct|enum|trait|interface|type|const|let|var|val|fun|record|object|impl)";
 const MODIFIERS = "((export|pub|public|private|protected|static|async|final|abstract|default|extern|unsafe|override)[[:space:]]+)*";
+// The return type in front of a method in Java, C, C++, C# or Dart, which have
+// no declaring keyword.
+const TYPED = "([A-Za-z_][A-Za-z0-9_<>,.?:]*(\\[\\])*[[:space:]&*]+)+";
+// Words that open a statement which reads like a typed declaration.
+const STATEMENT = /^\s*(return|await|new|throw|else|yield|case|assert|if|elif|while|for|in|not|and|or|delete|goto|raise|echo|print|using|import|from)\b/;
+
+// Longer lines are data or minified code, and slow to match.
+const MAX_LINE = 1000;
+
+// A name declared in more places than this is too common to say which one is meant.
+const MAX_DECLARED = 6;
+
+const plainNames = (names) => [...new Set(names)].filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n));
+
+// One grep for every name, so the cost does not grow with the list. A tree too
+// large to finish in time gives what was found so far.
+function grep(dir, patterns, ignore_paths) {
+  const found = spawnSync("grep", ["-rInE", "-m", "200", "--exclude-dir=.git", "--exclude-dir=node_modules", ...patterns.flatMap((p) => ["-e", p]), "."], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 20000,
+    // Byte matching takes about half the time of UTF-8 on a large tree.
+    env: { ...process.env, LC_ALL: "C" },
+    maxBuffer: 16e6,
+  });
+  const hits = [];
+  for (const line of (found.stdout ?? "").split("\n")) {
+    const m = line.match(/^\.\/(.+?):(\d+):(.*)$/);
+    if (m && m[3].length < MAX_LINE && !ignored(m[1], ignore_paths)) hits.push({ path: m[1], line: Number(m[2]), text: m[3] });
+  }
+  return hits;
+}
+
+const declarationPatterns = (alt) => [
+  `^[[:space:]]*${MODIFIERS}${DECL}[[:space:]]+${alt}\\b`,
+  `^[[:space:]]*${alt}[[:space:]]*(:[^=]*)?=[^=]`,
+  `^[[:space:]]*${TYPED}${alt}[[:space:]]*\\(`,
+  `^[[:space:]]*${alt}\\([^)]*\\)[[:space:]]*\\{`,
+];
+const toJs = (p) => new RegExp(p.replaceAll("[[:space:]&*]", "[\\s&*]").replaceAll("[[:space:]]", "\\s"));
+
+// declares returns a test for "this line declares name".
+function declares(name) {
+  const patterns = declarationPatterns(name).map(toJs);
+  return (text) => !STATEMENT.test(text) && patterns.some((p) => p.test(text));
+}
+
+const isShown = (shown, hit) => Boolean(shown.get(hit.path)?.has(hit.line));
 
 // Shows the lines from each declaration on, where the signature and docs sit.
-export function definitionsOf(dir, names, { hits = 2, lines = 10, ignore_paths = [] } = {}) {
+// shown maps a path to the lines the reader already has.
+export function definitionsOf(dir, names, { hits = 2, lines = 10, ignore_paths = [], shown = new Map() } = {}) {
+  const wanted = plainNames(names);
+  if (!wanted.length) return [];
+  const all = grep(dir, declarationPatterns(`(${wanted.join("|")})`), ignore_paths);
   const out = [];
-  for (const name of names) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) continue;
-    const found = spawnSync(
-      "grep",
-      ["-rIn", "-E", "--exclude-dir=.git", "--exclude-dir=node_modules", "-e", `^[[:space:]]*${MODIFIERS}${DECL}[[:space:]]+${name}\\b`, "-e", `^[[:space:]]*${name}[[:space:]]*(:[^=]*)?=[^=]`, "."],
-      { cwd: dir, encoding: "utf8", timeout: 10000, maxBuffer: 4e6 },
-    );
-    let shown = 0;
-    for (const hit of (found.stdout ?? "").split("\n")) {
-      const m = hit.match(/^\.\/(.+?):(\d+):/);
-      if (!m || ignored(m[1], ignore_paths) || shown >= hits) continue;
-      const text = readFileAt(dir, m[1]);
-      if (text == null) continue;
-      out.push(`### ${name}, declared in ${m[1]}\n${windowOf(textsOf(text), [Number(m[2])], 0, lines)}`);
-      shown++;
+  for (const name of wanted) {
+    const isDeclaration = declares(name);
+    const found = all.filter((h) => h.text.includes(name) && isDeclaration(h.text));
+    if (found.length > MAX_DECLARED) continue;
+    for (const hit of found.filter((h) => !isShown(shown, h)).slice(0, hits)) {
+      const text = readFileAt(dir, hit.path);
+      if (text != null) out.push(`### ${name}, declared in ${hit.path}\n${windowOf(textsOf(text), [hit.line], 0, lines)}`);
     }
+  }
+  return out;
+}
+
+// Shows where each name is called, so a claim about what callers do can be read
+// off them. One call per file, tests last.
+export function usesOf(dir, names, { hits = 3, around = 3, ignore_paths = [], shown = new Map() } = {}) {
+  const wanted = plainNames(names);
+  if (!wanted.length) return [];
+  const all = grep(dir, [`(^|[^A-Za-z0-9_])(${wanted.join("|")})[[:space:]]*\\(`], ignore_paths);
+  const out = [];
+  for (const name of wanted) {
+    const call = new RegExp(`(^|[^A-Za-z0-9_])${name}\\s*\\(`);
+    const isDeclaration = declares(name);
+    const perFile = new Map();
+    for (const h of all) if (!perFile.has(h.path) && call.test(h.text) && !isDeclaration(h.text) && !isShown(shown, h)) perFile.set(h.path, h);
+    const found = [...perFile.values()].sort((a, b) => TEST_PATH.test(a.path) - TEST_PATH.test(b.path));
+    for (const hit of found.slice(0, hits)) {
+      const text = readFileAt(dir, hit.path);
+      if (text != null) out.push(`### ${name}, called in ${hit.path}\n${windowOf(textsOf(text), [hit.line], around)}`);
+    }
+  }
+  return out;
+}
+
+const CALLED = /\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+const TYPE_NAME = /\b([A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*)\b/g;
+const DECLARED = [
+  new RegExp(`\\b${DECL}\\s+([A-Za-z_][A-Za-z0-9_]*)`),
+  toJs(`^[[:space:]]*${TYPED}([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\\(`),
+  /^\s*([A-Za-z_][A-Za-z0-9_]*)\([^)]*\)\s*\{/,
+];
+
+// namesIn reads a set of patches for the names worth looking up: used are the
+// functions and types the added lines mention, changed are the functions the
+// patch declares or edits. Git puts the enclosing function in the hunk header.
+export function namesIn(patches, max = 80) {
+  const used = new Set();
+  const changed = new Set();
+  for (const patch of patches) {
+    for (const line of patch?.split("\n") ?? []) {
+      const header = line.match(/^@@ [^@]* @@ ?(.*)$/);
+      const text = header ? header[1] : /^[+-]/.test(line) ? line.slice(1) : null;
+      if (text == null || text.length > MAX_LINE) continue;
+      if (!STATEMENT.test(text)) {
+        const name = DECLARED.map((p) => text.match(p)?.at(-1)).find(Boolean);
+        if (name) changed.add(name);
+      }
+      if (!line.startsWith("+")) continue;
+      for (const [, name] of text.matchAll(CALLED)) if (name.length > 2) used.add(name);
+      for (const [, name] of text.matchAll(TYPE_NAME)) used.add(name);
+    }
+  }
+  return { used: [...used].slice(0, max), changed: [...changed].slice(0, max) };
+}
+
+// filesNamedIn returns the code a person points at by path, with or without a
+// line, so their evidence can be read instead of doubted.
+export function filesNamedIn(dir, text, { max = 4, around = 60, max_chars = 8000 } = {}) {
+  const out = new Map();
+  for (const [, path, line] of text.matchAll(/([A-Za-z0-9_@.\/-]+\.[A-Za-z0-9]+)(?::(\d+))?/g)) {
+    if (out.size >= max) break;
+    if (out.has(path)) continue;
+    const content = readFileAt(dir, path);
+    if (content == null) continue;
+    const texts = textsOf(content);
+    const code = Number(line) <= texts.size ? windowOf(texts, [Number(line)], around) : windowOf(texts, [1], 0, texts.size);
+    out.set(path, code.length > max_chars ? `${code.slice(0, max_chars)}\n... (truncated)` : code);
   }
   return out;
 }

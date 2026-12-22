@@ -93,7 +93,7 @@ test("a long excerpt is truncated and named as partial rather than filling the p
   const text = renderFacts({ context: new Map([["a.js", big]]) });
   assert.match(text, /\.\.\. \(truncated\)/);
   assert.match(text, /only part of the surrounding code is shown for: a\.js/);
-  assert.ok(text.length < 6000, `kept it to ${text.length} chars`);
+  assert.ok(text.length < 15000, `kept it to ${text.length} chars`);
 });
 
 test("the whole block is capped, so a wide pull request cannot overrun the model", () => {

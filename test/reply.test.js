@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isBot, findThread, isSettled, isOpenPoint, staleRequests, skipReason, latestBotReview, shouldApprove, approveIfSettled, heldMarker, footer, fetchChecks, stalePR, failedReplyBody } from "../src/reply.js";
+import { fileURLToPath } from "node:url";
+import { codeFor, isBot, findThread, isSettled, isOpenPoint, staleRequests, skipReason, latestBotReview, shouldApprove, approveIfSettled, heldMarker, footer, fetchChecks, stalePR, failedReplyBody } from "../src/reply.js";
 
 const SLUG = "review-bot";
 const bot = (login) => ({ login });
@@ -226,4 +227,14 @@ test("approveIfSettled does not approve a PR that closed or moved since the thre
     await approveIfSettled({ api, repo: "o/r", pr: 3, slug: SLUG, cfg: { post_verdicts: true }, model: "m/x", log: () => {} });
     assert.equal(posted.length, 0);
   }
+});
+
+test("an answer reads the code the thread is about, not only the diff", () => {
+  const tree = fileURLToPath(new URL("./fixtures/tree", import.meta.url));
+  const nodes = [comment({ path: "app/Main.java", line: 5, body: "`readChunk` can return null" }), comment({ author: bot("octocat"), body: "It cannot, see pkg/exceptions.py" })];
+  const code = codeFor(tree, { comments: { nodes } });
+  assert.match(code, /### app\/Main\.java\n/);
+  assert.match(code, /### pkg\/exceptions\.py\n/, "the file the author points at");
+  assert.match(code, /### readChunk, declared in app\/Reader\.java/);
+  assert.ok(codeFor(tree, { comments: { nodes } }, { max_chars: 300 }).length <= 300);
 });

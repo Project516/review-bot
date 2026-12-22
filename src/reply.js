@@ -7,6 +7,7 @@ import { buildReplyMessages, parseReply } from "./prompt.js";
 import { complete } from "./openrouter.js";
 import { rotation } from "./models.js";
 import { renderDiff } from "./diff.js";
+import { definitionsOf, downloadTree, filesNamedIn, identifiers, readFileAt, textsOf, usesOf, windowOf } from "./lookup.js";
 
 const SETTLED_MARKER = "<!-- review-bot settled -->";
 const HEAD_MARKER = "<!-- review-bot head=";
@@ -214,7 +215,24 @@ export async function fetchChecks(api, repo, sha, log) {
   }
 }
 
-export async function reply({ api, job, cfg, log, slug, resolveThread, apiKey }) {
+// codeFor is what the repository holds on one thread: the code at the comment,
+// the files the author names, and the declarations and callers of the names
+// anyone mentions.
+export function codeFor(dir, thread, { ignore_paths = [], max_chars = 40000 } = {}) {
+  const root = thread.comments.nodes[0];
+  const said = comments(thread).map((c) => c.body).join("\n");
+  const names = identifiers(said, 12);
+  const blocks = [];
+  const line = root.line ?? root.originalLine;
+  const text = readFileAt(dir, root.path);
+  if (text != null && line) blocks.push(`### ${root.path}\n${windowOf(textsOf(text), [line], 60)}`);
+  for (const [path, code] of filesNamedIn(dir, said)) if (path !== root.path) blocks.push(`### ${path}\n${code}`);
+  blocks.push(...definitionsOf(dir, names, { ignore_paths, lines: 25 }), ...usesOf(dir, names, { ignore_paths }));
+  let room = max_chars;
+  return blocks.filter((b) => b.length <= room && (room -= b.length) >= 0).join("\n\n");
+}
+
+export async function reply({ api, token, job, cfg, log, slug, resolveThread, apiKey }) {
   const { headRefOid, threads } = await fetchThreads(api.graphql, job.repo, job.pr);
   const thread = findThread(threads, job.thread);
   const reason = skipReason(thread, slug);
@@ -229,10 +247,17 @@ export async function reply({ api, job, cfg, log, slug, resolveThread, apiKey })
   const diff = renderDiff(files, { ...cfg, first: root.path });
   const checks = await fetchChecks(api, job.repo, headRefOid, log);
 
+  let code = "";
+  try {
+    code = codeFor(await downloadTree(token, job.repo, headRefOid), thread, cfg);
+  } catch (e) {
+    log(`repository unreadable at head, answering from the diff alone: ${e.message}`);
+  }
+
   const { value, model } = await complete({
     apiKey,
     models: rotation(cfg),
-    messages: buildReplyMessages({ pr: { number: job.pr, repo: job.repo }, thread: { ...thread, comments: { ...thread.comments, nodes: comments(thread) } }, diffText: diff.text, omitted: diff.omitted, cut: diff.cut, checks, slug }),
+    messages: buildReplyMessages({ pr: { number: job.pr, repo: job.repo }, thread: { ...thread, comments: { ...thread.comments, nodes: comments(thread) } }, diffText: diff.text, omitted: diff.omitted, cut: diff.cut, checks, code, slug }),
     accept: parseReply,
     maxTokens: cfg.max_output_tokens,
     log,

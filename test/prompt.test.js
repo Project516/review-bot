@@ -42,12 +42,13 @@ test("buildMessages appends a settled section when there are settled points", ()
   const withNone = buildMessages({ pr, diffText: "diff", omitted: [] });
   assert.doesNotMatch(withNone[1].content, /settled/);
 
-  const long = "x".repeat(400);
-  const withSome = buildMessages({ pr, diffText: "diff", omitted: [], settled: [{ path: "a.js", body: long }] });
+  const long = "x".repeat(600);
+  const withSome = buildMessages({ pr, diffText: "diff", omitted: [], settled: [{ path: "a.js", body: long, answer: "the caller holds the lock" }] });
   assert.match(withSome[1].content, /already settled/);
   assert.match(withSome[1].content, /`a\.js`/);
   assert.ok(withSome[1].content.includes("..."));
   assert.ok(!withSome[1].content.includes(long));
+  assert.match(withSome[1].content, /The author answered: the caller holds the lock/);
 });
 
 test("parseReply accepts a reply and resolved flag, leniently coercing strings", () => {
@@ -170,4 +171,12 @@ test("parseReview and parseReply escape bare dollar pairs while keeping code spa
 
   const rep = parseReply(JSON.stringify({ reply: 'Fixed $HOME and "${x}".', resolved: true }));
   assert.equal(rep.reply, 'Fixed <span>$</span>HOME and "<span>$</span>{x}".');
+});
+
+test("a comment that rests on memory or on unseen code is not kept, whatever the model says", () => {
+  const verdict = (rests_on) => parseVerdicts(JSON.stringify({ comments: [{ id: 0, reason: "r", rests_on, keep: true }] }), 1);
+  assert.deepEqual(verdict("shown"), [true]);
+  assert.deepEqual(verdict("recalled"), [false]);
+  assert.deepEqual(verdict("assumed"), [false]);
+  assert.deepEqual(verdict(undefined), [true], "a model that leaves the field out is judged on its keep flag");
 });

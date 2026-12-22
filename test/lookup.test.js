@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { definitionsOf, downloadTree, headContext, identifiers, readFileAt, textsOf, windowOf } from "../src/lookup.js";
+import { definitionsOf, downloadTree, filesNamedIn, headContext, identifiers, namesIn, readFileAt, textsOf, usesOf, windowOf } from "../src/lookup.js";
 
 const tree = fileURLToPath(new URL("./fixtures/tree", import.meta.url));
 
@@ -25,11 +25,9 @@ test("the code around a change is shown without the lines the diff already shows
   const patch = "@@ -29,3 +29,4 @@\n line29 = 29\n+added = 1\n line30 = 30\n line31 = 31";
   const out = headContext(tree, [{ filename: "pkg/handler.py", status: "modified", patch }]);
   const text = out.get("pkg/handler.py");
-  assert.match(text, /line10 = 10/, "twenty lines above the added line");
-  assert.doesNotMatch(text, /line9 = 9/);
+  assert.match(text, /line1 = 1\n/, "the lines above, back to the guards of a long function");
   assert.doesNotMatch(text, /line31 = 31/, "a line the diff shows is left out");
-  assert.match(text, /line50 = 50/, "twenty lines below it");
-  assert.doesNotMatch(text, /line51 = 51/);
+  assert.match(text, /line60 = 60/, "and the lines below");
 });
 
 test("headContext lists only modified files it can read", () => {
@@ -60,6 +58,29 @@ test("a name is found where it is declared, with the signature in view", () => {
   assert.match(constant, /MAX_REDIRECTS = 10/);
   assert.deepEqual(definitionsOf(tree, ["NoSuchThing"]), []);
   assert.deepEqual(definitionsOf(tree, ["TransportError"]).length, 1, "a line that only uses the name is not its declaration");
+});
+
+test("a method with no declaring keyword is found by its return type, and its callers are listed", () => {
+  const [def, ...rest] = definitionsOf(tree, ["readChunk"]);
+  assert.match(def, /### readChunk, declared in app\/Reader\.java\n +4 {4}static byte\[\] readChunk\(InputStream in\)/);
+  assert.equal(rest.length, 0, "a return statement that calls it is not a declaration");
+  const uses = usesOf(tree, ["readChunk"]);
+  assert.equal(uses.length, 1);
+  assert.match(uses[0], /### readChunk, called in app\/Main\.java[\s\S]*return Reader\.readChunk\(in\);/);
+  assert.deepEqual(definitionsOf(tree, ["readChunk"], { shown: new Map([["app/Reader.java", new Set([4])]]) }), [], "a line the diff shows is not repeated");
+});
+
+test("a patch gives the names it uses and the functions it changes", () => {
+  const patch = "@@ -3,3 +3,4 @@ static int outer(int a) {\n   int b = 1;\n+  Chunk c = readChunk(b);\n-void gone(int x) {\n+  return total(c);";
+  assert.deepEqual(namesIn([patch, undefined]), { used: ["readChunk", "Chunk", "total"], changed: ["outer", "gone"] });
+  assert.deepEqual(namesIn([`+${"a".repeat(200000)}`]), { used: [], changed: [] }, "a line of data is skipped, not searched");
+});
+
+test("a file the author names is read, around the line when there is one", () => {
+  const files = filesNamedIn(tree, "See pkg/exceptions.py and `app/Main.java:3`, not ../../../package.json or missing.js");
+  assert.deepEqual([...files.keys()], ["pkg/exceptions.py", "app/Main.java"]);
+  assert.match(files.get("pkg/exceptions.py"), /MAX_REDIRECTS/);
+  assert.match(filesNamedIn(tree, "app/Main.java:99999999999999999999").get("app/Main.java"), /class Main/, "a line past the end shows the file");
 });
 
 // GitHub's tarball has one top-level folder holding the repository.
