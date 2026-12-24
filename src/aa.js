@@ -36,7 +36,7 @@ export async function fillScores(catalog, { key = process.env.AA_API_KEY, log = 
   }
   const filled = [];
   for (const m of catalog) {
-    if (!m.id.endsWith(":free") || m.benchmarks?.artificial_analysis?.intelligence_index != null) continue;
+    if (!m.id?.endsWith(":free") || m.benchmarks?.artificial_analysis?.intelligence_index != null) continue;
     const score = scores.get(aaSlug(m.id));
     if (score === undefined) continue;
     m.benchmarks = { ...m.benchmarks, artificial_analysis: { ...m.benchmarks?.artificial_analysis, intelligence_index: score } };

@@ -39,6 +39,7 @@ test("a newcomer OpenRouter has no score for is ranked on the Artificial Analysi
     model("a/known:free", { artificial_analysis: { intelligence_index: 13 } }),
     model("b/unscored:free"),
     model("c/absent:free"),
+    { name: "an entry with no id" },
   ];
   await fillScores(catalog, { key: "test-key", log: () => {} });
 
