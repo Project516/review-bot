@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
 import { fetchCatalog, rank, RUNNERS_KEY, planPins, compare, renderReport, renderPins, settings, carryOverNotes, withNotes } from "./models.js";
+import { fetchAAIntelligence, orModelIdToAaSlug } from "./aa.js";
 
 const CONFIG_PATH = new URL("../reviewbot.json", import.meta.url);
 const BRANCH = "models/weekly-pins";
@@ -84,6 +85,20 @@ async function main() {
   const currentRunners = Array.isArray(cfg[RUNNERS_KEY]) ? cfg[RUNNERS_KEY] : [];
 
   const catalog = await fetchCatalog({ log });
+
+  // If AA_API_KEY is set, fetch AA intelligence scores and enrich catalog models
+  // so that models lacking an OpenRouter score can still be ranked.
+  if (process.env.AA_API_KEY) {
+    try {
+      const aaScores = await fetchAAIntelligence({ key: process.env.AA_API_KEY, log });
+      if (aaScores) {
+        applyAAIntelligence(catalog, aaScores);
+      }
+    } catch (e) {
+      log(`AA intelligence fetch failed, continuing with OpenRouter scores only: ${e.message}`);
+    }
+  }
+
   const { ranked, rejected, free } = rank(catalog, cfg);
   const change = compare(current, ranked, rejected, cfg);
   const desired = planPins(ranked, cfg);
