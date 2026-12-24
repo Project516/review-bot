@@ -58,6 +58,10 @@ webhook -> Cloudflare Worker -> repository_dispatch -> Actions in this repo -> O
 | `ignore_paths` | exact names, `*.suffix`, or `dir/` prefixes to skip |
 | `sync_branch_prefixes` | branch prefixes of upstream sync PRs. A merge-commit head on one is reviewed only where it differs from the upstream parent |
 
+The weekly re-pin ranks models by the [Artificial Analysis](https://artificialanalysis.ai/)
+Intelligence Index that OpenRouter carries. To fill in scores OpenRouter is
+missing, set the optional `AA_API_KEY` secret to a free Artificial Analysis key.
+
 ## Deploy
 
 The `Deploy worker` workflow deploys the Worker on each push to `master` that

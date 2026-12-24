@@ -221,7 +221,7 @@ export function renderReport({ ranked, rejected, change, cfg = {}, free, generat
   lines.push("## What this is");
   lines.push(`Weekly refresh of the \`models\` list in \`reviewbot.json\`. The reviewer tries these in order, then falls back to \`${fallback}\`. This PR merges automatically once the tests pass. To change the order, edit the list by hand.`);
   lines.push("## This week");
-  lines.push(`Fetched ${generated.slice(0, 10)}: ${free} free models, ${ranked.length} big enough to review a PR, ${Math.min(pin, ranked.length)} pinned.${paid ? ` ${paid} more now cost money.` : ""} Ranked by OpenRouter's intelligence score.`);
+  lines.push(`Fetched ${generated.slice(0, 10)}: ${free} free models, ${ranked.length} big enough to review a PR, ${Math.min(pin, ranked.length)} pinned.${paid ? ` ${paid} more now cost money.` : ""} Ranked by the [Artificial Analysis](https://artificialanalysis.ai/) Intelligence Index.`);
   lines.push("## Pinned");
   lines.push(ranked.length ? list(ranked.slice(0, pin)) : "Nothing on the free list qualifies this week. The reviewer falls back to the free router until the next run.");
   if (rest.length) {
@@ -231,7 +231,7 @@ export function renderReport({ ranked, rejected, change, cfg = {}, free, generat
   const held = ranked.filter((r) => r.held);
   if (held.length) {
     lines.push("## Kept without a score");
-    lines.push(`OpenRouter publishes no intelligence score for these, but they were already in the rotation and still qualify otherwise. They keep their places, so the order stays as it was until their scores return. Reorder the list by hand to change it.\n\n${list(held)}`);
+    lines.push(`These have no published intelligence score, but they were already in the rotation and still qualify otherwise. They keep their places, so the order stays as it was until their scores return. Reorder the list by hand to change it.\n\n${list(held)}`);
   }
   if (change.gone.length) {
     lines.push("## No longer free");

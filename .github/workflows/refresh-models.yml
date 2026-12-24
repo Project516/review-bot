@@ -44,3 +44,5 @@ jobs:
         run: node src/refresh-models.js
         env:
           GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+          # Optional. Unset, the ranking has only the scores OpenRouter carries.
+          AA_API_KEY: ${{ secrets.AA_API_KEY }}
