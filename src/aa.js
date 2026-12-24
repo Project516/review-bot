@@ -1,63 +1,46 @@
-// Artificial Analysis v2 API helper for fetching intelligence scores from the free models endpoint.
-// Uses x-api-key header for authentication. Returns a Map of normalized slug to intelligence_index.
-const AA_BASE = "https://artificialanalysis.ai/api/v2/language/models/free";
+// Fills in the intelligence scores OpenRouter leaves null, from the Artificial
+// Analysis API that publishes them. OpenRouter's score is a copy of this index,
+// so the two rank on one scale.
+const MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free";
 
-export const orModelIdToAaSlug = (id) => {
-  const afterSlash = id.slice(id.lastIndexOf("/") + 1);
-  const name = afterSlash.split(":")[0];
-  return name.toLowerCase().replace(/\./g, "-");
-};
+// "google/gemma-4-31b-it:free" is "gemma-4-31b" there: no vendor, no variant,
+// no instruction-tuned suffix, and dashes for dots.
+export const aaSlug = (id) => id.slice(id.lastIndexOf("/") + 1).split(":")[0].toLowerCase().replaceAll(".", "-").replace(/-it$/, "");
 
-export async function fetchAAIntelligence({ key = process.env.AA_API_KEY, log = console.log, timeout = 30000 } = {}) {
-  if (!key) {
-    log("AA_API_KEY not set - skipping AA intelligence fetch");
-    return null;
-  }
-
-  const res = await fetch(AA_BASE, {
-    headers: { "x-api-key": key },
-    signal: AbortSignal.timeout(timeout),
-  });
-
-  if (!res.ok) {
-    const txt = (await res.text()).slice(0, 500);
-    log(`AA API error ${res.status}: ${txt}`);
-    return null;
-  }
-
-  const data = await res.json();
-  // Response shape: { tier: "free", pagination, data: [ { id, name, slug, evaluations } ] }
+async function fetchScores(key, timeout) {
   const scores = new Map();
-  for (const model of data.data) {
-    const aaSlug = (model.slug || "").toLowerCase().replace(/\./g, "-");
-    const intelligence_index = model.evaluations?.artificial_analysis_intelligence_index;
-    if (aaSlug && intelligence_index != null) {
-      scores.set(aaSlug, intelligence_index);
-      log(`AA intelligence ${aaSlug}: ${intelligence_index}`);
-    } else if (aaSlug) {
-      log(`Model ${model.id} has no intelligence index in AA API response`);
+  for (let page = 1, pages = 1; page <= pages; page++) {
+    const res = await fetch(`${MODELS_URL}?page=${page}`, { headers: { "x-api-key": key }, signal: AbortSignal.timeout(timeout) });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const { data, pagination } = await res.json();
+    if (!Array.isArray(data)) throw new Error("the response is not a list of models");
+    pages = pagination?.total_pages ?? 1;
+    for (const m of data) {
+      const score = m.evaluations?.artificial_analysis_intelligence_index;
+      if (typeof score === "number") scores.set(m.slug, score);
     }
   }
-
-  log(`AA intelligence fetch complete: ${scores.size} scored models`);
   return scores;
 }
 
-// Fills in each catalog model's missing intelligence_index with the AA score for
-// its normalized slug. The rank function reads the score from
-// m.benchmarks.artificial_analysis.intelligence_index, so the injection makes
-// an unscored newcomer rankable without changing any rank logic.
-export function applyAAIntelligence(catalog, aaScores) {
-  if (!aaScores) return 0;
-  let filled = 0;
-  for (const m of catalog) {
-    if (m?.benchmarks?.artificial_analysis?.intelligence_index != null) continue;
-    const aaSlug = orModelIdToAaSlug(m.id ?? "");
-    if (!aaScores.has(aaSlug)) continue;
-    m.benchmarks = m.benchmarks || {};
-    m.benchmarks.artificial_analysis = m.benchmarks.artificial_analysis || {};
-    m.benchmarks.artificial_analysis.intelligence_index = aaScores.get(aaSlug);
-    filled++;
+// Optional: with no key, or when the API fails, the catalog stays as OpenRouter
+// sent it and the refresh goes on.
+export async function fillScores(catalog, { key = process.env.AA_API_KEY, log = console.log, timeout = 30000 } = {}) {
+  if (!key) return;
+  let scores;
+  try {
+    scores = await fetchScores(key, timeout);
+  } catch (e) {
+    log(`Artificial Analysis scores unavailable, ranking on OpenRouter's alone: ${e.message}`);
+    return;
   }
-  return filled;
+  const filled = [];
+  for (const m of catalog) {
+    if (!m.id.endsWith(":free") || m.benchmarks?.artificial_analysis?.intelligence_index != null) continue;
+    const score = scores.get(aaSlug(m.id));
+    if (score === undefined) continue;
+    m.benchmarks = { ...m.benchmarks, artificial_analysis: { ...m.benchmarks?.artificial_analysis, intelligence_index: score } };
+    filled.push(m.id);
+  }
+  log(`Artificial Analysis: ${scores.size} scored models, filled ${filled.length} missing scores${filled.length ? `: ${filled.join(", ")}` : ""}`);
 }

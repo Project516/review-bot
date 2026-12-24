@@ -1,108 +1,74 @@
-// Tests for the Artificial Analysis v2 API intelligence helper.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fetchAAIntelligence, orModelIdToAaSlug } from "../src/aa.js";
+import { aaSlug, fillScores } from "../src/aa.js";
+import { rank } from "../src/models.js";
 
-test("orModelIdToAaSlug normalises OpenRouter ids to AA slugs", () => {
-  assert.equal(orModelIdToAaSlug("z-ai/glm-5.3:free"), "glm-5-3");
-  assert.equal(orModelIdToAaSlug("nvidia/nemotron-3.5-super-vl:free"), "nemotron-3-5-super-vl");
-  assert.equal(orModelIdToAaSlug("google/gemma-4-31b-it:free"), "gemma-4-31b-it");
-  assert.equal(orModelIdToAaSlug("prime-intellect/intellect-4:free"), "intellect-4");
-  assert.equal(orModelIdToAaSlug("liquid/lfm-3-1.7b:free"), "lfm-3-1-7b");
-  assert.equal(orModelIdToAaSlug("~z-ai/glm-latest:free"), "glm-latest");
+const model = (id, benchmarks = null) => ({
+  id,
+  context_length: 262144,
+  architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+  pricing: { prompt: 0, completion: 0 },
+  top_provider: { max_completion_tokens: 32768 },
+  benchmarks,
 });
+const scored = (slug, score) => ({ slug, evaluations: { artificial_analysis_intelligence_index: score } });
 
-test("orModelIdToAaSlug handles ids without :free", () => {
-  assert.equal(orModelIdToAaSlug("z-ai/glm-5.3"), "glm-5-3");
-  assert.equal(orModelIdToAaSlug("z-ai/glm-5.3:batch"), "glm-5-3");
-});
-
-test("fetchAAIntelligence returns null when AA_API_KEY is not set", async () => {
-  const logs = [];
-  const scores = await fetchAAIntelligence({ key: "", log: (line) => logs.push(line) });
-  assert.equal(scores, null);
-  assert.ok(logs.some((l) => /not set/.test(l)), `expected "not set" in logs, got: ${logs.join(" | ")}`);
-});
-
-test("fetchAAIntelligence extracts intelligence_index from AA free response", async (t) => {
+function stubFetch(t, respond) {
   const original = globalThis.fetch;
   t.after(() => (globalThis.fetch = original));
-
-  globalThis.fetch = async (_url, init) => {
-    assert.equal(init.headers["x-api-key"], "test-key");
-    return new Response(
-      JSON.stringify({
-        tier: "free",
-        intelligence_index_version: 5,
-        pagination: { page: 1, page_size: 200, total_pages: 1, has_more: false },
-        data: [
-          {
-            id: "uuid-glm",
-            name: "GLM-5.3 (Max)",
-            slug: "glm-5-3",
-            release_date: "2026-08-18",
-            model_creator: { id: "1", name: "Z.ai" },
-            evaluations: { artificial_analysis_intelligence_index: 65 },
-          },
-          {
-            id: "uuid-nemotron",
-            name: "Nemotron-3.5-Super-VL",
-            slug: "nemotron-3-5-super-vl",
-            release_date: "2026-08-01",
-            model_creator: { id: "2", name: "NVIDIA" },
-            evaluations: { artificial_analysis_intelligence_index: 42 },
-          },
-          {
-            id: "uuid-unscored",
-            name: "Unscored Model",
-            slug: "unscored",
-            release_date: "2026-01-01",
-            model_creator: null,
-            evaluations: { artificial_analysis_intelligence_index: null },
-          },
-        ],
-      }),
-      { status: 200 },
-    );
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), key: init.headers["x-api-key"] });
+    return respond(new URL(url).searchParams.get("page"));
   };
+  return calls;
+}
 
-  const scores = await fetchAAIntelligence({ key: "test-key" });
-  assert.notEqual(scores, null);
-  assert.equal(scores.size, 2);
-  assert.equal(scores.get("glm-5-3"), 65);
-  assert.equal(scores.get("nemotron-3-5-super-vl"), 42);
-  assert.ok(!scores.has("unscored"), "a model with no intelligence index is skipped");
+test("an OpenRouter id maps to the slug Artificial Analysis uses", () => {
+  assert.equal(aaSlug("z-ai/glm-5.3:free"), "glm-5-3");
+  assert.equal(aaSlug("google/gemma-4-31b-it:free"), "gemma-4-31b");
+  assert.equal(aaSlug("nvidia/nemotron-3-ultra-550b-a55b:free"), "nemotron-3-ultra-550b-a55b");
 });
 
-test("fetchAAIntelligence skips models without an intelligence index", async (t) => {
-  const original = globalThis.fetch;
-  t.after(() => (globalThis.fetch = original));
+test("a newcomer OpenRouter has no score for is ranked on the Artificial Analysis one, from any page", async (t) => {
+  const pages = { 1: [scored("glm-5-3", 32), scored("known", 99)], 2: [scored("gemma-4-31b", 20), scored("unscored", null)] };
+  const calls = stubFetch(t, (page) => Response.json({ pagination: { total_pages: 2 }, data: pages[page] }));
+  const catalog = [
+    model("google/gemma-4-31b-it:free"),
+    model("z-ai/glm-5.3:free", { artificial_analysis: { intelligence_index: null, engineering_index: 34 } }),
+    model("a/known:free", { artificial_analysis: { intelligence_index: 13 } }),
+    model("b/unscored:free"),
+    model("c/absent:free"),
+  ];
+  await fillScores(catalog, { key: "test-key", log: () => {} });
 
-  globalThis.fetch = async (_url, init) => {
-    return new Response(
-      JSON.stringify({
-        tier: "free",
-        intelligence_index_version: 5,
-        pagination: { page: 1, page_size: 200, total_pages: 1, has_more: false },
-        data: [],
-      }),
-      { status: 200 },
-    );
-  };
-
-  const scores = await fetchAAIntelligence({ key: "test-key" });
-  assert.equal(scores.size, 0);
+  assert.deepEqual(calls.map((c) => [new URL(c.url).search, c.key]), [["?page=1", "test-key"], ["?page=2", "test-key"]]);
+  const { ranked, rejected } = rank(catalog);
+  assert.deepEqual(ranked.map((r) => [r.id, r.intelligence, r.engineering]), [
+    ["z-ai/glm-5.3:free", 32, 34],
+    ["google/gemma-4-31b-it:free", 20, null],
+    ["a/known:free", 13, null],
+  ], "OpenRouter's own score wins, and its other scores survive");
+  assert.deepEqual(rejected.map((r) => r.id), ["b/unscored:free", "c/absent:free"]);
 });
 
-test("fetchAAIntelligence handles API errors gracefully", async (t) => {
-  const original = globalThis.fetch;
-  t.after(() => (globalThis.fetch = original));
+test("the refresh goes on with OpenRouter's scores when Artificial Analysis cannot answer", async (t) => {
+  for (const respond of [
+    () => new Response("no", { status: 401 }),
+    () => Response.json({ error: "no data" }),
+    (page) => (page === "1" ? Response.json({ pagination: { total_pages: 2 }, data: [scored("glm-5-3", 32)] }) : new Response("", { status: 429 })),
+  ]) {
+    stubFetch(t, respond);
+    const catalog = [model("z-ai/glm-5.3:free")];
+    const logs = [];
+    await fillScores(catalog, { key: "test-key", log: (m) => logs.push(m) });
+    assert.deepEqual(catalog, [model("z-ai/glm-5.3:free")]);
+    assert.match(logs.join("\n"), /scores unavailable/);
+  }
+});
 
-  const logs = [];
-  globalThis.fetch = async (_url, init) => {
-    return new Response("unauthorized", { status: 401 });
-  };
-
-  const scores = await fetchAAIntelligence({ key: "bad-key", log: (line) => logs.push(line) });
-  assert.equal(scores, null);
+test("no key means no request", async (t) => {
+  const calls = stubFetch(t, () => assert.fail("fetched without a key"));
+  await fillScores([model("z-ai/glm-5.3:free")], { key: "" });
+  assert.equal(calls.length, 0);
 });

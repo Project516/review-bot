@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "./config.js";
 import { fetchCatalog, rank, RUNNERS_KEY, planPins, compare, renderReport, renderPins, settings, carryOverNotes, withNotes } from "./models.js";
-import { fetchAAIntelligence, orModelIdToAaSlug } from "./aa.js";
+import { fillScores } from "./aa.js";
 
 const CONFIG_PATH = new URL("../reviewbot.json", import.meta.url);
 const BRANCH = "models/weekly-pins";
@@ -68,7 +68,7 @@ function commitAndPush({ current, desired, change }) {
     "-m",
     TITLE,
     "-m",
-    `Ranked the free models by the intelligence score OpenRouter publishes and kept the top ${desired.length}.${gone ? ` Left the free list:${gone}` : ""}\n\nOpened by the weekly refresh.`,
+    `Ranked the free models by the Artificial Analysis Intelligence Index and kept the top ${desired.length}.${gone ? ` Left the free list:${gone}` : ""}\n\nOpened by the weekly refresh.`,
   );
   git("push", "--force", "origin", `${BRANCH}:${BRANCH}`);
   log(`pushed ${BRANCH}: ${current.join(", ") || "none"} -> ${desired.join(", ")}`);
@@ -85,20 +85,7 @@ async function main() {
   const currentRunners = Array.isArray(cfg[RUNNERS_KEY]) ? cfg[RUNNERS_KEY] : [];
 
   const catalog = await fetchCatalog({ log });
-
-  // If AA_API_KEY is set, fetch AA intelligence scores and enrich catalog models
-  // so that models lacking an OpenRouter score can still be ranked.
-  if (process.env.AA_API_KEY) {
-    try {
-      const aaScores = await fetchAAIntelligence({ key: process.env.AA_API_KEY, log });
-      if (aaScores) {
-        applyAAIntelligence(catalog, aaScores);
-      }
-    } catch (e) {
-      log(`AA intelligence fetch failed, continuing with OpenRouter scores only: ${e.message}`);
-    }
-  }
-
+  await fillScores(catalog, { log });
   const { ranked, rejected, free } = rank(catalog, cfg);
   const change = compare(current, ranked, rejected, cfg);
   const desired = planPins(ranked, cfg);
