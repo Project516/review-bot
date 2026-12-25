@@ -21,7 +21,7 @@ function writePins(desired, ranked) {
   const text = readFileSync(CONFIG_PATH, "utf8");
   const body = renderPins(text, desired);
   const extras = ranked.slice(desired.length).map((r) => r.id);
-  const updated = extras.length ? withRunnersUp(body, extras) : dropRunnersUp(body);
+  const updated = withRunnersUp(body, extras);
   if (updated === text) {
     log("pins already current, no edit needed");
     return false;
@@ -34,19 +34,12 @@ function writePins(desired, ranked) {
 
 // The ranked models that miss the pins are recorded in the config, so a review
 // run has fallbacks beyond the router without fetching the catalog.
-export { RUNNERS_KEY };
-
 // An empty list drops the key so a stale list cannot outlive its ranking.
 export function withRunnersUp(text, extras) {
   const config = JSON.parse(text);
   if (!extras.length) delete config[RUNNERS_KEY];
   else config[RUNNERS_KEY] = extras;
   return `${JSON.stringify(config, null, 2)}\n`;
-}
-
-export function dropRunnersUp(text) {
-  if (!(RUNNERS_KEY in JSON.parse(text))) return text;
-  return withRunnersUp(text, []);
 }
 
 // Branches fresh off master so last week's commit is never carried over.

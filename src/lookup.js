@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { gutter, ignored, TEST_PATH, validLines } from "./diff.js";
+import { gutter, ignored, newSide, TEST_PATH, validLines } from "./diff.js";
 
 const MAX_TREE_BYTES = 200e6;
 const MAX_FILE_BYTES = 1e6;
@@ -85,17 +85,7 @@ export function headContext(dir, files, { ignore_paths = [] } = {}) {
   return out;
 }
 
-function addedLines(patch) {
-  const lines = [];
-  let n = 0;
-  for (const line of patch.split("\n")) {
-    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)/);
-    if (hunk) n = Number(hunk[1]);
-    else if (line.startsWith("+")) lines.push(n++);
-    else if (line.startsWith(" ")) n++;
-  }
-  return lines;
-}
+const addedLines = (patch) => [...newSide(patch)].filter(([line, n]) => n !== null && line.startsWith("+")).map(([, n]) => n);
 
 // A plain word is skipped: it is as likely to be a package, a folder or English
 // as a declaration. A code name has an underscore or a capital past its first

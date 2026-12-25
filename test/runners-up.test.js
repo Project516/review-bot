@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { withRunnersUp, dropRunnersUp, RUNNERS_KEY } from "../src/refresh-models.js";
+import { withRunnersUp } from "../src/refresh-models.js";
+import { RUNNERS_KEY } from "../src/models.js";
 
 const CONFIG = new URL("../reviewbot.json", import.meta.url);
 
@@ -33,11 +34,11 @@ test("a week with no runners-up clears a stale list instead of keeping it", () =
   // A review cannot notice a stale name is no longer free.
   const stale = withRunnersUp(readFileSync(CONFIG, "utf8"), ["old/gone:free"]);
   assert.ok(RUNNERS_KEY in JSON.parse(stale));
-  assert.ok(!(RUNNERS_KEY in JSON.parse(dropRunnersUp(stale))), "the key is gone, not left empty");
+  assert.ok(!(RUNNERS_KEY in JSON.parse(withRunnersUp(stale, []))), "the key is gone, not left empty");
 });
 
 test("a config that never had runners-up is left alone, key for key", () => {
   // Compares parsed shape, not bytes. Built, not read: the refresh adds the key.
   const before = JSON.stringify({ models: ["a/pin:free"], post_verdicts: true });
-  assert.deepEqual(JSON.parse(dropRunnersUp(before)), JSON.parse(before));
+  assert.deepEqual(JSON.parse(withRunnersUp(before, [])), JSON.parse(before));
 });
