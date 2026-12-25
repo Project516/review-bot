@@ -12,7 +12,7 @@ export function ignored(path, patterns = []) {
 
 // Yields each line with its new-file line number, or null for lines that have
 // none (hunk headers, removed lines, "no newline" markers).
-function* newSide(patch) {
+export function* newSide(patch) {
   let n = 0;
   for (const line of patch?.split("\n") ?? []) {
     const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
