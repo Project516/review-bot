@@ -26,10 +26,10 @@ test("ranks the free models that can actually review a PR, best intelligence sco
   assert.equal(free, 3, "a paid model is not a free model");
 });
 
-test("leaves out a model with no published intelligence score, and says why", () => {
+test("ranks a model with no published intelligence score after the scored ones", () => {
   const { ranked, rejected } = rank([model("a/unbenchmarked", { score: null }), model("b/scored", { score: 40 })]);
-  assert.deepEqual(ranked.map((r) => r.id), ["b/scored:free"]);
-  assert.deepEqual(rejected, [{ id: "a/unbenchmarked:free", reason: "no published intelligence score" }]);
+  assert.deepEqual(ranked.map((r) => r.id), ["b/scored:free", "a/unbenchmarked:free"], "scored first, unscored after");
+  assert.deepEqual(rejected, []);
 });
 
 test("a model already in the rotation keeps its place when its score goes missing", () => {
@@ -46,11 +46,10 @@ test("a model already in the rotation keeps its place when its score goes missin
     ],
     cfg,
   );
-  assert.deepEqual(ranked.map((r) => r.id), ["a/pin:free", "b/pin:free", "d/spare:free", "e/new:free"], "last week's order stands, newcomers go after it");
+  assert.deepEqual(ranked.map((r) => r.id), ["a/pin:free", "b/pin:free", "d/spare:free", "e/new:free", "f/new-unscored:free"], "last week's order stands, then scored newcomers, then unscored newcomers");
   assert.deepEqual(ranked.filter((r) => r.held).map((r) => r.id), ["a/pin:free", "d/spare:free"]);
   assert.deepEqual(rejected, [
     { id: "c/pin:free", reason: "context under 200000" },
-    { id: "f/new-unscored:free", reason: "no published intelligence score" },
   ], "only the missing score is forgiven, and only for a model already in the rotation");
   const change = compare(cfg.models, ranked, rejected, { ...cfg, model_selection: { pin: 2 } });
   assert.equal(change.changed, true, "c/pin failed a real threshold");
@@ -121,7 +120,7 @@ test("a pin that left the free list is reported apart from one that ranked lower
   // Only gone pins cost the reviewer an attempt:
   //   c/repriced  still in the catalog, now costs money  -> gone
   //   d/vanished  not in the catalog at all              -> gone
-  //   e/unscored  still free, but no published score     -> outranked
+  //   e/unscored  still free, no score, ranked below the scored ones
   //   f/small     still free, but too little context     -> outranked
   // Outranked models still work, so they must not be filed under "no longer free".
   const repriced = model("c/repriced", { score: 70 });
@@ -144,7 +143,6 @@ test("a pin that left the free list is reported apart from one that ranked lower
     { id: "d/vanished:free", reason: "no longer in the catalog" },
   ]);
   assert.deepEqual(change.outranked, [
-    { id: "e/unscored:free", reason: "no published intelligence score" },
     { id: "f/small:free", reason: "context under 200000" },
   ]);
   assert.equal(change.changed, true);
@@ -154,8 +152,8 @@ test("the report tells a human not to delete a model that merely ranked out", ()
   const { ranked, rejected } = rank([model("a/stays", { score: 70 }), model("b/low", { score: null })]);
   const change = compare(["a/stays:free", "b/low:free"], ranked, rejected, { model_selection: { pin: 1 } });
   const body = renderReport({ ranked, rejected, current: ["a/stays:free", "b/low:free"], change, cfg: { model_selection: { pin: 1 } }, free: 2 });
-  assert.ok(body.includes("## Out of the pins this week"), body);
-  assert.match(body, /## Out of the pins this week\n\n- `b\/low:free`/, "the demoted model is listed on its own");
+  assert.ok(body.includes("## Next in line"), body);
+  assert.match(body, /## Next in line\n\n- `b\/low:free`/, "the demoted model waits its turn as a runner-up");
   assert.ok(!/## No longer free/.test(body), "a demotion is not a departure");
 });
 

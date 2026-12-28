@@ -49,8 +49,10 @@ test("a newcomer OpenRouter has no score for is ranked on the Artificial Analysi
     ["z-ai/glm-5.3:free", 32, 34],
     ["google/gemma-4-31b-it:free", 20, null],
     ["a/known:free", 13, null],
-  ], "OpenRouter's own score wins, and its other scores survive");
-  assert.deepEqual(rejected.map((r) => r.id), ["b/unscored:free", "c/absent:free"]);
+    ["b/unscored:free", null, null],
+    ["c/absent:free", null, null],
+  ], "OpenRouter's own score wins, and its other scores survive; unscored newcomers rank after the scored ones");
+  assert.deepEqual(rejected.map((r) => r.id), []);
 });
 
 test("the refresh goes on with OpenRouter's scores when Artificial Analysis cannot answer", async (t) => {

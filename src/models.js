@@ -70,6 +70,7 @@ export function rank(models, cfg = {}, now = Date.now()) {
   const previous = [...new Set([cfg.models, cfg[RUNNERS_KEY]].flatMap((v) => (Array.isArray(v) ? v : [])))];
   const scored = [];
   const held = [];
+  const fresh = [];
   const rejected = [];
   let free = 0;
 
@@ -98,6 +99,12 @@ export function rank(models, cfg = {}, now = Date.now()) {
       unscored ? NO_SCORE :
       null;
     if (reason) {
+      // A new free model with no published score still ranks, just after the
+      // scored ones. It cannot sort by intelligence, so it waits its turn.
+      if (reason === NO_SCORE && score == null && !previous.includes(id)) {
+        fresh.push({ id, intelligence: null, engineering: engineering(m), context: num(m.context_length) });
+        continue;
+      }
       rejected.push({ id, reason });
       continue;
     }
@@ -118,7 +125,7 @@ export function rank(models, cfg = {}, now = Date.now()) {
   // newcomers go after it.
   const byId = new Map([...scored, ...held].map((r) => [r.id, r]));
   const kept = previous.map((id) => byId.get(id)).filter(Boolean);
-  const ranked = held.length ? [...kept, ...scored.filter((r) => !previous.includes(r.id))] : scored;
+  const ranked = held.length ? [...kept, ...scored.filter((r) => !previous.includes(r.id)), ...fresh] : [...scored, ...fresh];
   return { ranked, rejected: rejected.sort((a, b) => a.id.localeCompare(b.id)), free };
 }
 
